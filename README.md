@@ -27,9 +27,9 @@ prompts/vNNN -> reviewer (gpt-oss-20b) -> eval (deterministic matching) -> per-c
   quote. A detection counts only if the rule matches and the quote is in the ad and
   overlaps a labeled span.
 - **Repair agent** (`repair.py`): one plain chat call, with no tools. It sees up to 5 train
-  failures from the largest cluster and past reason codes, and never any gate or test ads.
-  Prechecks reject locked-section edits, more than 25% growth, and any 6-word run copied
-  from a dataset ad.
+  failures from the largest cluster (or clusters, when tied) and past reason codes, and never
+  any gate or test ads. Prechecks reject locked-section edits, more than 25% growth, any
+  6-word run copied from a dataset ad, and a patch already rejected against the same prompt.
 - **Gate** (`gate.py`, pure code): G1 gate micro F1 +0.03 and +2 TP pairs; G4 parse
   failures do not rise; G2 no rule recall drop and G3 no previously correct case broken,
   pooled over train and gate, with every loss confirmed by 2 cache-bypassed re-queries;
@@ -64,15 +64,18 @@ python run.py run --skip-test
 ```
 
 ```bash
-python run.py run
+python run.py run --reuse-test
 ```
 
 ```bash
 python report.py runs/<timestamp> --criteria
 ```
 
-`python run.py gen-data --validate | --sample | --freeze` rebuilds the dataset. The frozen
-one is committed, and every run checks its hash before any API call.
+`python run.py gen-data --validate` checks the frozen dataset offline. Every run checks its
+hash before any API call. (`--sample` and `--freeze` were used once, to build it.)
+
+v000 has already been scored on test, so `python run.py run` refuses before spending any
+calls. Use `--skip-test` for a pilot, or `--reuse-test` for a full run with a stamped report.
 
 ## Results
 
@@ -95,33 +98,53 @@ final prompt is the baseline v000.
 | S1, S1a-c accepted patch | FAIL: 0 of 9 approved (0 of 33 across 4 pilots and the full run) |
 | S2 rejection with a reason code | PASS: `no_f1_gain` 4, `precheck_failed` 2, `case_regression` 1, `parse_failures` 1, `rule_recall_drop` 1 |
 | S3, S4 test F1 / case accuracy +0.050 | FAIL: no change, since the final prompt is v000 |
-| S5, S6, S12 no rule, parse, FPR, or adversarial regression | PASS: nothing changed |
+| S5, S6, S12 no rule, parse, FPR, or adversarial regression | PASS, but trivially: v000 is compared with itself |
 | S7 gate self-test, 3 bad candidates | PASS: 3/3 rejected |
-| S8 reproducible from cache | PASS: delta 0.000, 0 network calls |
+| S8 re-scoring from cache | PASS: delta 0.000, 0 network calls (says nothing about fresh calls, see below) |
 | S9 spot-check | PASS: 15/15 |
 | S10 dataset shape and keyword audit | PASS: 90 ads, 26 clean, keyword F1 0.548 on gate, 0.407 on test |
-| S11 free-tier run, no unrecovered API failures | PASS |
+| S11 full run, no unrecovered API failures | PASS |
 
-What the run shows: the gate does its job. It turned away real patches for every reason it
-has except the stability rerun, which is never reached without a passing candidate. The
-best pilot patch lifted gate micro F1 from 0.667 to 0.808 (+5 TP pairs) but broke one case
-the baseline got right, and the gate refused it. What it does not show yet is a patch good
-enough to pass every guarantee.
+What this shows: the gate rejects patches for real, specific reasons. The best pilot patch
+lifted gate micro F1 from 0.667 to 0.808 (+5 TP pairs) but broke one case the baseline got
+right, so it was refused. What it does not show: a real patch being admitted. That path is
+covered only by offline tests (`tests/test_run.py`).
+
+### How noisy is one measurement?
+
+On 2026-12-24 the unchanged v000 prompt was scored again with fresh calls, at temperature 0
+([data](docs/results/2026-12-24-remeasure)):
+
+| Micro F1 | 2026-11-08 | 2026-12-24 | Again, minutes later |
+|---|---|---|---|
+| Train (36 ads) | 0.769 | 0.727 | not run |
+| Gate (27 ads) | 0.667 | 0.744 | 0.773 |
+
+Two gate runs minutes apart differ by 0.029, and 3 of 27 ads changed outcome. That is about
+the size of the gate's +0.03 threshold. The larger gap to November may also include changes
+on Groq's side. So a small F1 gain on 27 ads is weak evidence alone. The +2 detections rule,
+the confirmed no-regression checks, and the stability rerun carry most of the weight.
 
 ## Limits
 
 - **Synthetic, small.** All 90 ads, brands, and rules are synthetic, written by
   `gpt-oss-120b`. The splits are small (36/27/27), so one case moves a metric by about 0.03.
   Results describe the loop, not real-world compliance, and none of this is legal advice.
-- **S1 not met.** 33 patches, 0 approved. Observed blockers: the strict no-regression rule
-  (G3), the +2 TP floor (many patches only removed false alarms), and the 25% growth cap on
-  a deliberately terse 856-character baseline.
-- **Baseline edited for headroom.** The first v000 scored train F1 0.896, above the 0.80
-  headroom bound. With Richard's approval, its rule definitions were cut to one line each
-  before any run.
-- **Budget reduced.** The free tier allows 200K tokens per day per model. The full run used
-  3 rounds x 3 candidates, not the spec's 8 x 3. That was decided before the run and is
-  recorded in LIMITS.md. It took four Groq accounts.
+- **S1 not met.** 33 patches, 0 approved. In the full run, 4 of 9 fell short of the F1 gain,
+  2 were too long, and 3 raised F1 but broke something else.
+- **Baseline weakened on purpose.** The first v000 scored train F1 0.896, above the 0.80
+  headroom bound. With Richard's approval its rule definitions were cut, which removed R1's
+  list of required notices. R1 is the reviewer's weakest rule largely because of that edit.
+  The original text is also longer than the 25% growth cap allows, so no patch can restore it.
+- **Budget reduced.** The full run used 3 rounds x 3 candidates, not the spec's 8 x 3.
+  Candidates went from 2 to 3 after the pilots and before the full run (LIMITS.md). No
+  threshold changed.
+- **Quota.** November's work used four Groq accounts. Groq applies limits per organization,
+  so check its terms before doing that again. A paid tier is the clean way to run this.
+- **The gate split was reused.** The repair agent never saw gate ads, but its input was tuned
+  between runs after looking at gate outcomes. No test score was used for tuning.
+- **Pilot logs were not kept.** Only the full run's 9 patches are in `docs/results/`. The pilot
+  figures come from notes made at the time.
 - **One model family.** The generator, repair agent, and reviewer are all gpt-oss, so they
   may share blind spots (EVAL_SPEC 7.9).
 - **The test split was scored once** (v000 = final). Any further full run must pass

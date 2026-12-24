@@ -54,10 +54,10 @@ wins. Fix this file in the same change.
 | Gate F1 gain / TP-pair gain | >= +0.03 / >= +2 |
 | Confirmation | 2 cache-bypassed re-queries, loss counts if it fails 2 of 3 |
 | Winner stability rerun | gate split, cache bypassed, up to 3 reruns per round |
-| ROUNDS / CANDIDATES | 8 / 3 (lower only via LIMITS.md, before any full run) |
+| ROUNDS / CANDIDATES | spec 8 / 3; `run.py` has 3 / 3 (change only via LIMITS.md, before a full run) |
 | Stop | 8 rounds, or 3 consecutive all-rejected rounds. Abort on hash mismatch or 3 consecutive exhausted API calls |
 | Repair prechecks | locked `output_format` byte-identical, growth <= 25% vs baseline, no 6-word run copied from any dataset ad |
-| Repair context | train failures only: largest cluster, up to 5 examples, plus reason codes |
+| Repair context | train failures only: largest cluster (all of them when tied), up to 5 examples in total, plus reason codes |
 | Reason codes | `precheck_failed`, `no_f1_gain`, `parse_failures`, `rule_recall_drop`, `case_regression`, `unstable_on_rerun` |
 | Shortcut audit | keyword-baseline micro F1 < 0.70 on gate and on test |
 | Spot-check | >= 14 of 15 correct |
@@ -92,72 +92,61 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
   `grep -rlE 'gs[k]_[A-Za-z0-9]{20,}|Bearer' runs data cache` must print nothing. On a
   local machine with a real key in the shell, also run the literal
   `grep -r "$GROQ_API_KEY"` check.
-- The `gh` CLI can't create or merge PRs here. Use the GitHub MCP tools for Step 5.
+- GitHub: `gh api` (REST) works. `gh pr` and other GraphQL-backed commands are refused.
+- Groq limits on 2026-12-24: 100 requests/day per model, 8K tokens/minute. Check
+  `python groq_client.py --ping` before planning a run; LIMITS.md has the arithmetic.
 - The container is ephemeral. Anything worth keeping must be committed and pushed.
   `runs/` isn't committed, so copy the final `REPORT.md` and `report.svg` into
   `docs/results/` (Step 5).
 
-## Decisions and interpretations (keep in sync with the code)
+## Decisions and interpretations
 
-- **Budget:** 200K tokens per day per model binds. A gen call is about 1,500-2,200 tokens
-  with `reasoning_effort` "medium" (about 65% of it reasoning). "Low" halves the tokens but
-  broke recipes, so generation uses "medium". The loop's ROUNDS and CANDIDATES get fixed in
-  LIMITS.md after Step 3 measures reviewer tokens, before any run.
-- **C6:** two ads are near-duplicates if they share any 8-gram of lowercased word tokens,
-  or have token-set Jaccard >= 0.6 (strict reading). Richard confirmed the strict reading on 2026-11-08.
-  Retries (never attempt 0) name this ad's colliding phrases plus the run's most recent ones,
-  up to 12. Nearly every collision is notice boilerplate.
-- **Typography:** generated ads and quotes are converted to ASCII (non-breaking hyphens,
-  curly quotes, nbsp) before validation. This keeps "verbatim substring" matching robust.
-- **Recipes** (`gen_data.recipes()`, seed 7) fix the rules and flags per ad. Each prompt
-  states which rules to violate, which must not be violated, and which notices to include
-  or omit. Retries put the attempt number into the prompt, so every attempt has its own
-  cache key and reruns replay exactly.
-- **N1** = the single held-out `near_miss` ad (flags stay within the schema: clean,
-  near_miss, a1, a2, multi). Train has 3 near-misses, plus one a1 and one a2 with other
-  surface forms.
-- **Freeze** renames `data/draft.jsonl` to `data/dataset.jsonl`, so the spot-checked bytes
-  are the frozen bytes. It refuses unless C1 to C8 pass, `data/spotcheck.md` names this
-  draft's hash with `Result: N / 15` where N >= 14, and the keyword baseline is < 0.70 on
-  gate and test. The draft is committed while under review.
-- **R1 notice (b) trigger:** any mention of a prescription or prescribing counts, even with
-  no named drug ("get a prescription"). This is my reading of "prescription medication
-  mentioned", for Richard to confirm, and Step 3's rule definitions must say the same.
-  `check_case` rejects an ad that isn't labeled R1, mentions prescribing, and lacks
-  "clinically" or "appropriate".
-- **C8 balance:** compliant ads carry every notice, so they run long. Compliant-ad prompts
-  ask for 40-55 words.
-- **Generation history (2026-11-08):** it took 3 Groq accounts, because each account's
-  200K tokens/day ran out on 120b. Fixes found along the way: Groq returns 400
-  `json_validate_failed` for invalid JSON (counted as a failed attempt); curly quotes must
-  be normalized after parsing, not before; and rerunning keeps accepted draft ads, so a
-  prompt tweak doesn't ripple.
-- **Scoring core** (`evaluate.overlaps`, `score_case`, `micro`) was written in Step 2 for
-  the keyword baseline. Step 3 adds the reviewer on top of it.
+- **C6** (strict, Richard, 2026-11-08): two ads are near-duplicates if they share any 8-gram
+  of lowercased word tokens, or have token-set Jaccard >= 0.6.
+- **R1 notice (b)**: any mention of a prescription or prescribing triggers it, even with no
+  named drug. This is how the frozen labels were built.
+- **N1** is the single `near_miss` ad in each held-out split.
+- **Typography**: ads, quotes, and copy checks are folded to ASCII (`evaluate.ASCII`) before
+  matching.
+- **An invalid reviewer reply is a failed case**, even on a clean ad (ARCHITECTURE §7).
+- **G5 reruns G1 and G4 only.** A fresh rerun is one noisy sample, and G2/G3 are defined
+  "after confirmation", so they are not re-applied to it.
+- **Abort rule 4** counts single API calls in a row. A non-retryable error (such as a bad
+  key) aborts at once.
+- **Test ledger**: a repeat run is refused before its first call. Both entries are written
+  together, after both prompts are scored, so an abort in between stays resumable.
+- **No retry until it passes**: a patch already rejected against the current prompt fails the
+  precheck.
+- **Repair wording**: the model overshoots any length it is given, so limits are stated at
+  75% of the real budget. Asking it to name notices, not list sample phrases, keeps it clear
+  of the copy check. Compare wordings on train data and 120b alone, before spending gate calls.
+- **Noise**: v000 re-scored fresh gave gate F1 0.744, then 0.773 minutes later (0.667 in
+  November). Read any single F1 difference under about 0.05 as noise.
+
+Known deviations from ARCHITECTURE §6: the response cache is `cache/` at the repo root, shared
+by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
 
 ## Git
 
 - Repo `zacharias1219/Mender`. Cloud sessions develop on their assigned `claude/...`
   branch and push only there. Open a PR only when Richard asks.
-- BUILD_STEPS Step 5 names branch `selfrepair-v1` into `main`. That is open item 1 below.
 - Commit messages are short and imperative. Never commit `runs/`, caches, env files, or keys.
 
 ## Status log (update at the end of every work session)
 
-| Date | Step | State | Notes |
-|---|---|---|---|
-| 2026-11-08 | 0 | done | AGENTS.md, CLAUDE.md, .gitignore, 4 specs in docs/. Step 5 check 4 now matches key-shaped strings only (Richard approved). Groq reachable, UA quirk found |
-| 2026-11-08 | 1 | done | groq_client.py and 11 offline tests. Live ping OK on both models, replay 0 calls. LIMITS.md filled (30 RPM, 1K RPD, 8K TPM, 200K TPD per model). Loop budget decision deferred to after Step 3 |
-| 2026-11-08 | 2 | done | Frozen data/dataset.jsonl sha256 c6cc2e21d334541ba16715ed231ff5afe62f42b1e4d5de05e16272c50ea073de. C1-C8 PASS, keyword F1 gate 0.548, test 0.407 (S10). Spot-check 15/15: Richard said "all correct" in chat, Claude recorded it (S9). Tamper test aborts before any call (G9) |
-| 2026-11-08 | 3 | done | Checks 1-5 pass. v000 rule_definitions made terse with Richard's approval (the first v000 scored train F1 0.896, above the 0.80 headroom bound). v000: train F1 0.769, gate 0.667, R1 recall 0.167/0.000, about 570 tokens per call. Budget ROUNDS=3, CANDIDATES=2 in LIMITS.md |
-| 2026-11-08 | 4 | run done; S1 FAIL | 4 pilots (3x2) and 1 full run (3x3, runs/20261108T152027Z), 33 patches, 0 approved. Full run: S2 S5-S12 PASS; S1 S1a-c S3 S4 FAIL. Test (scored once, v000 = final) micro F1 0.809, case acc 0.704. Every reason code but unstable_on_rerun fired on real patches. Evidence in docs/results/. A second full run needs --reuse-test |
-| 2026-11-08 | 5 | done | README (5 sections, honest results), docs/ and docs/results/. Branch selfrepair-v1, PR https://github.com/zacharias1219/Mender/pull/1 into main, merged with Richard's approval |
+| Date | Step | State |
+|---|---|---|
+| 2026-11-08 | 1-3 | Done. Dataset frozen (sha256 c6cc2e21...). v000 cut to terse rule definitions, with Richard's approval, for headroom |
+| 2026-11-08 | 4 | Full run 20261108T152027Z: S1, S1a-c, S3, S4 FAIL, the rest PASS. 33 patches, 0 approved. Evidence in docs/results/ |
+| 2026-11-08 | 5 | README and PR 1 merged into main |
+| 2026-12-24 | review | Four review passes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
 
 ## Open items
 
-0. S1 not met. Levers that don't touch test: ROUNDS, CANDIDATES, the baseline prompt, and the repair
-   agent's input. Blockers seen: the G3 no-regression rule (the best patch had gate F1 0.667->0.808,
-   +5 TP, but broke one correct case), the +2 TP floor (patches that only cut false alarms), and
-   the 25% growth cap on a terse 856-char v000. A new full run needs `--reuse-test` (stamped).
-
-2. EVAL_SPEC §7.9: revisit using a non-gpt-oss generator after the first full run.
+1. **S1 is not met.** Needs a full run with the improved repair input: about 400 reviewer
+   calls, so 4 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
+   `--reuse-test`.
+2. **For Richard:** very short quotes score as hits. EVAL_SPEC §4 counts containment, so the
+   quote "a" matches any span that contains it. No reply seen so far exploits this. A minimum
+   quote length would close it, but it changes the scoring rule.
+3. EVAL_SPEC §7.9: consider a generator from another model family.

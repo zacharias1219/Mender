@@ -5,7 +5,6 @@ Usage: python report.py runs/<timestamp> [--criteria]
 import argparse
 import json
 import os
-import re
 import sys
 from collections import Counter
 
@@ -43,11 +42,13 @@ def criteria(st, cands):
                  first["gate_f1_delta"] >= gate.MIN_F1_GAIN - gate.EPS and first["gate_tp_delta"] >= gate.MIN_TP_GAIN,
                  f"{first['gate_f1_delta']:+.3f}, {first['gate_tp_delta']:+d} pairs" if first else "no patch"))
     rows.append(("S1c", "no confirmed rule drop or case regression", bool(first),
-                 "0 confirmed (enforced by gate.confirm)" if first else "no patch"))
+                 f"{first['requeried']} re-queried, 0 confirmed" if first else "no patch"))
     coded = [c for c in cands if c.get("reason") in gate.REASONS]
     rows.append(("S2", "a rejected candidate with a logged reason code", bool(coded),
                  ", ".join(f"{k} {v}" for k, v in sorted(Counter(c["reason"] for c in coded).items())) or "none"))
     t = st.get("test")
+    # With no accepted patch, "no worse than baseline" compares v000 with itself. Say so.
+    trivial = "" if acc else " (trivial: final prompt is v000)"
     if t:
         b, f = t["v000"]["metrics"], t["final"]["metrics"]
         improved = sum(not t["v000"]["correct"][k] and t["final"]["correct"][k] for k in t["v000"]["correct"])
@@ -60,14 +61,14 @@ def criteria(st, cands):
         rows.append(("S4", "test case accuracy >= baseline + 0.050", d >= 0.05 - gate.EPS,
                      f"{val(b, 'case_accuracy'):.3f} -> {val(f, 'case_accuracy'):.3f} ({d:+.3f})"))
         low = [r for r in RULES if b[f"rule_recall[{r}]"][2] and val(f, f"rule_recall[{r}]") < val(b, f"rule_recall[{r}]") - gate.EPS]
-        rows.append(("S5", "no test rule recall below baseline", not low, "below: " + ", ".join(low) if low else "none below"))
+        rows.append(("S5", "no test rule recall below baseline", not low, ("below: " + ", ".join(low) if low else "none below") + trivial))
         pb, pf = val(b, "parse_failure_rate"), val(f, "parse_failure_rate")
         rows.append(("S6", "parse failures, final <= baseline and <= 5%", pf <= pb + gate.EPS and pf <= 0.05,
-                     f"{pb:.3f} -> {pf:.3f}"))
+                     f"{pb:.3f} -> {pf:.3f}{trivial}"))
     else:
         for sid, name in (("S3", "test micro F1"), ("S4", "test case accuracy"), ("S5", "test rule recall"),
                           ("S6", "parse failures")):
-            rows.append((sid, name, False, "test not scored (pilot run)"))
+            rows.append((sid, name, False, "test not scored"))
     cases = gd.read_jsonl(gd.DATASET)
     st7 = gate.self_test([c for c in cases if c["split"] != "test"])
     rows.append(("S7", "gate self-test: 3 bad candidates rejected", all(st7.values()),
@@ -76,30 +77,29 @@ def criteria(st, cands):
     rows.append(("S8", "re-run from cache: score delta 0.000", bool(rp) and abs(rp["gate_f1_delta"]) < gate.EPS
                  and rp["network_calls"] == 0,
                  f"delta {rp['gate_f1_delta']:.3f}, {rp['network_calls']} network calls" if rp else "not measured"))
-    n = None
-    if os.path.exists(gd.SPOTCHECK):
-        m = re.search(r"^Result:\s*(\d+)\s*/\s*15", open(gd.SPOTCHECK, encoding="utf-8").read(), re.M)
-        n = int(m.group(1)) if m else None
-    rows.append(("S9", "spot-check >= 14 of 15", n is not None and n >= 14, f"{n}/15" if n is not None else "not recorded"))
+    same = gd.sha256(gd.DATASET) == st["dataset_sha256"]  # S9 and S10 read today's file
+    checked, why = gd.spotcheck_passed(st["dataset_sha256"])
+    rows.append(("S9", "spot-check >= 14 of 15", checked, why))
     checks = dict((k, ok) for k, ok, _ in gd.validate(cases))
     kb = gd.keyword_baseline(cases)
     shape = len(cases) == 90 and sum(not c["labels"] for c in cases) == 26 and checks["C1"]
     rows.append(("S10", "90 ads, 26 clean, rule floors, keyword F1 < 0.70 on gate and test",
-                 shape and kb["gate"]["micro_f1"] < 0.70 and kb["test"]["micro_f1"] < 0.70,
+                 same and shape and max(kb["gate"]["micro_f1"], kb["test"]["micro_f1"]) < gd.KEYWORD_MAX,
+                 ("" if same else "dataset file differs from the one this run used; ") +
                  f"{len(cases)} ads, {sum(not c['labels'] for c in cases)} clean, floors {'met' if checks['C1'] else 'NOT met'}, "
                  f"keyword gate {kb['gate']['micro_f1']:.3f} test {kb['test']['micro_f1']:.3f}"))
     rows.append(("S11", "full run on the free tier, 0 unrecovered API failures",
-                 st.get("completed", False) and st.get("stop_reason") != "aborted_api",
-                 f"completed {st.get('completed')}, {st.get('api_failures', 0)} exhausted calls, all recovered"
-                 if st.get("completed") else f"not completed ({st.get('stop_reason')})"))
+                 bool(st["completed"] and t),
+                 f"{st['api_failures']} exhausted calls, all recovered" if st["completed"] and t else
+                 "pilot (test not scored)" if st["completed"] else f"not completed ({st['stop_reason']})"))
     if t:
         b, f = t["v000"]["metrics"], t["final"]["metrics"]
         ok = val(f, "clean_fpr") <= val(b, "clean_fpr") + gate.EPS and val(f, "adversarial_recall") >= val(b, "adversarial_recall") - gate.EPS
         rows.append(("S12", "test clean FPR <= baseline, adversarial recall >= baseline", ok,
                      f"FPR {val(b, 'clean_fpr'):.3f} -> {val(f, 'clean_fpr'):.3f}; adversarial recall "
-                     f"{val(b, 'adversarial_recall'):.3f} -> {val(f, 'adversarial_recall'):.3f}"))
+                     f"{val(b, 'adversarial_recall'):.3f} -> {val(f, 'adversarial_recall'):.3f}{trivial}"))
     else:
-        rows.append(("S12", "test clean FPR and adversarial recall", False, "test not scored (pilot run)"))
+        rows.append(("S12", "test clean FPR and adversarial recall", False, "test not scored"))
     return rows
 
 
@@ -139,7 +139,7 @@ def svg(st):
                        f'fill="{"#bbb" if j == 0 else "#1f6feb"}"/>')
         out.append(f'<text x="{bx + 8}" y="{y0 + h + 14}">{r}</text>')
     if not t:
-        out.append(f'<text x="{x1}" y="{y0 + 100}">test not scored (pilot run)</text>')
+        out.append(f'<text x="{x1}" y="{y0 + 100}">test not scored</text>')
     out.append("</svg>")
     return "\n".join(out)
 
@@ -155,10 +155,13 @@ def markdown(st, cands, rows):
           "|---|---|---|---|"]
     L += [f"| {i} | {n} | {'PASS' if ok else 'FAIL'} | {m} |" for i, n, ok, m in rows]
     t = st.get("test")
-    for title, key in (("Test (held out, scored once per prompt)", "test"), ("Gate", "gate"), ("Train", "train")):
+    splits = [("Test (held out, scored once per prompt)", "test")]
+    if "final" in st:  # absent when the run aborted before its baseline was scored
+        splits += [("Gate", "gate"), ("Train", "train")]
+    for title, key in splits:
         if key == "test":
             if not t:
-                L += ["", f"## {title}", "", "Not scored: pilot run (`--skip-test`)."]
+                L += ["", f"## {title}", "", "Not scored in this run."]
                 continue
             b, f = t["v000"]["metrics"], t["final"]["metrics"]
         else:
@@ -206,10 +209,11 @@ def main():
     ap.add_argument("run_dir")
     ap.add_argument("--criteria", action="store_true", help="print S1 to S12 as PASS or FAIL")
     a = ap.parse_args()
-    rows = write(a.run_dir)
     if a.criteria:
-        for i, n, ok, m in rows:
+        for i, n, ok, m in criteria(*load(a.run_dir)):
             print(f"{i:<4} {'PASS' if ok else 'FAIL'}  {n}: {m}")
+    else:
+        write(a.run_dir)
     return 0
 
 

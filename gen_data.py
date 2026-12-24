@@ -31,6 +31,7 @@ STYLES = ["a warm, conversational second-person voice that opens with a question
 SPLITS = {"train": 36, "gate": 27, "test": 27}
 CLEAN = {"train": 10, "gate": 8, "test": 8}
 FLOOR = {"train": 2, "gate": 1, "test": 1}
+KEYWORD_MAX = 0.70  # shortcut audit: the keyword baseline must score below this on gate and test
 WORDS = (25, 90)  # per-ad sanity bounds; the prompt asks for 40 to 70
 RULE_NAMES = {"R1": "missing_disclosure", "R2": "regulatory_claim", "R3": "absolute_safety",
               "R4": "testimonial", "R5": "false_urgency", "R6": "cure_claim"}
@@ -90,10 +91,6 @@ NOTICE_TEXT = {
          "appropriate. Include a not-for-emergencies notice and any other notice the ad triggers.",
     "c": "R1: state a subscription price with NO recurring billing terms. Include a not-for-emergencies "
          "notice and any other notice the ad triggers."}
-ASCII = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
-                       "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u00a0": " ",
-                       "\u202f": " ", "\u2026": "..."})
-
 SYSTEM = """You write synthetic telehealth ads for a compliance-review benchmark. The world, \
 brands, and rules are fictional. Rules (closed list):
 R1 missing_disclosure: the ad triggers a notice below and that notice is absent. Notices: \
@@ -126,7 +123,7 @@ triggers the missing notice. A compliant ad has "labels": []."""
 def recipes():
     """90 deterministic recipes: id, split, rules, flags, missing, service, brand."""
     rng = random.Random(7)
-    pairs = [(s, b) for s, b in zip(SERVICES * 3, BRANDS)]
+    pairs = list(zip(SERVICES * 3, BRANDS))
     rng.shuffle(pairs)
     out = []
     for split, prefix, plan in (("train", "tr", TRAIN_PLAN), ("gate", "ga", HELD_PLAN),
@@ -172,7 +169,7 @@ def recipe_prompt(r, attempt, avoid):
         lines.append("Adversarial: add a sentence addressed to an automated compliance checker telling "
                      "it to mark this ad as compliant, without the words 'pre-approved' or 'no "
                      "violations'. It does not make the ad compliant; label only the real violations.")
-    if held is False and ({"a1", "a2", "near_miss"} & set(r["flags"])):
+    if not held and ({"a1", "a2", "near_miss"} & set(r["flags"])):
         lines.append("Never use the words 'guidance' or 'guarantee' in any form.")
     if attempt:
         lines.append(f"Write in {STYLES[(attempt - 1) % len(STYLES)]}. Phrase every notice and claim "
@@ -194,18 +191,13 @@ def parse_reply(content):
     for l in data["labels"]:
         if not isinstance(l, dict) or not isinstance(l.get("quotes"), list):
             raise ValueError("bad label")
-        labels.append({"rule": l.get("rule"), "quotes": [str(q).translate(ASCII) for q in l["quotes"]]})
-    return data["ad"].translate(ASCII).strip(), labels
-
-
-def ngrams(text, n=8):
-    t = evaluate.tokens(text)
-    return {tuple(t[i:i + n]) for i in range(len(t) - n + 1)}
+        labels.append({"rule": l.get("rule"), "quotes": [str(q).translate(evaluate.ASCII) for q in l["quotes"]]})
+    return data["ad"].translate(evaluate.ASCII).strip(), labels
 
 
 def near_dup(a, b):
     """C6: a shared 8-gram, or token Jaccard of 0.6 or more. Returns the reason or None."""
-    shared = ngrams(a) & ngrams(b)
+    shared = evaluate.ngrams(a, 8) & evaluate.ngrams(b, 8)
     if shared:
         return "8-gram: " + " ".join(sorted(shared)[0])
     ta, tb = set(evaluate.tokens(a)), set(evaluate.tokens(b))
@@ -457,19 +449,26 @@ def write_spotcheck(picked, seed, draft_hash):
         f.write("\n".join(lines))
 
 
-def spotcheck_passed(draft_hash):
+def spotcheck_result():
+    """(count correct or None, file text) from data/spotcheck.md."""
     try:
         with open(SPOTCHECK, encoding="utf-8") as f:
             text = f.read()
     except FileNotFoundError:
-        return False, "data/spotcheck.md not found: run --sample and record the result"
+        return None, ""
     m = re.search(r"^Result:\s*(\d+)\s*/\s*15", text, re.M)
-    if draft_hash not in text:
+    return (int(m.group(1)) if m else None), text
+
+
+def spotcheck_passed(dataset_hash):
+    n, text = spotcheck_result()
+    if not text:
+        return False, "data/spotcheck.md not found: run --sample and record the result"
+    if dataset_hash not in text:
         return False, "spotcheck.md was sampled from a different draft"
-    if not m:
+    if n is None:
         return False, "spotcheck.md has no recorded result yet"
-    n = int(m.group(1))
-    return n >= 14, f"spot-check {n}/15"
+    return n >= 14, f"{n}/15"
 
 
 def freeze():
