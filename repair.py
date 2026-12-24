@@ -113,7 +113,7 @@ def parse_patches(content, n):
             out.append((None, "patch does not match the schema (exactly section, new_text, rationale, cluster)"))
         else:
             try:
-                p["new_text"].encode(), p["rationale"].encode(), p["cluster"].encode()
+                "".join(p.values()).encode()
             except UnicodeEncodeError:
                 out.append((None, "patch text is not valid Unicode"))
                 continue
@@ -148,10 +148,13 @@ def propose(current, base, train_results, train_cases, rejections, n, ads, cache
     """One repair call. Returns (cluster, [(patch or None, precheck problem or None)] * n)."""
     messages, cluster = build_messages(current, base, train_results, train_cases, rejections, n)
     entry = gc.chat(MODEL, messages, cache_dir=cache_dir, **PARAMS)
-    tried = {(x["section"], x["new_text"]) for x in rejections if x["version"] == current["version"]}
+    tried = {(x["section"], (x["new_text"] or "").strip()) for x in rejections if x["version"] == current["version"]}
     out = []
     for patch, why in parse_patches(entry["content"] if entry["finish_reason"] == "stop" else "", n):
-        if not why and (patch["section"], patch["new_text"]) in tried:  # no retrying until noise lets it pass
-            why = "already rejected against this prompt"
+        if not why:
+            key = (patch["section"], patch["new_text"].strip())
+            if key in tried:  # no retrying until noise lets it pass
+                why = "already proposed against this prompt"
+            tried.add(key)
         out.append((patch, why or precheck(patch, current, base, ads)))
     return cluster, out

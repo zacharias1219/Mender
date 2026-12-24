@@ -35,7 +35,7 @@ class GroqError(Exception):
 
 
 class GroqExhausted(GroqError):
-    """Every retry failed (429, 5xx, or network). Three in a row abort a run."""
+    """Every retry failed (408, 429, 5xx, or network). Three in a row abort a run."""
 
 
 class GroqBadOutput(GroqError):
@@ -119,7 +119,7 @@ def _request(model, messages, params):
             else:
                 rate = {k.lower(): v for k, v in rh.items() if k.lower().startswith("x-ratelimit")}
                 return data, rate
-        elif status and status != 429 and status < 500:
+        elif status and status not in (408, 429) and status < 500:
             err = _error_body(raw)
             cls = GroqBadOutput if err.get("code") == "json_validate_failed" else GroqError
             raise cls(f"HTTP {status} from Groq for {model}: {_safe_error(raw)}")

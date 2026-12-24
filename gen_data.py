@@ -468,7 +468,7 @@ def spotcheck_passed(dataset_hash):
         return False, "spotcheck.md was sampled from a different draft"
     if n is None:
         return False, "spotcheck.md has no recorded result yet"
-    return n >= 14, f"{n}/15"
+    return n >= 14, f"spot-check {n}/15"
 
 
 def freeze():

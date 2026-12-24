@@ -139,7 +139,7 @@ by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
 | 2026-11-08 | 1-3 | Done. Dataset frozen (sha256 c6cc2e21...). v000 cut to terse rule definitions, with Richard's approval, for headroom |
 | 2026-11-08 | 4 | Full run 20261108T152027Z: S1, S1a-c, S3, S4 FAIL, the rest PASS. 33 patches, 0 approved. Evidence in docs/results/ |
 | 2026-11-08 | 5 | README and PR 1 merged into main |
-| 2026-12-24 | review | Four review passes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
+| 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
 
 ## Open items
 

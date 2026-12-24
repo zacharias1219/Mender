@@ -146,11 +146,27 @@ class LoopTest(Base):
         self.assertEqual([c["reason"] for c in cands[:3]], [None, None, "no_f1_gain"])
         self.assertIn("passed the gate", cands[1]["detail"])  # passed but not selected
         self.assertEqual([c["approved"] for c in cands[:3]], [True, False, False])
-        self.assertEqual(cands[5]["reason"], "precheck_failed")
+        self.assertEqual(cands[3]["reason"], "no_f1_gain")  # DUD again, but against v001: tested afresh
+        self.assertEqual([c["reason"] for c in cands[4:6]], ["precheck_failed"] * 2)  # repeat, junk
+        base, final, acc = st["baseline"], st["final"], st["accepted"][0]
+        self.assertAlmostEqual(acc["gate_f1_delta"], final["gate"]["micro_f1"][0] - base["gate"]["micro_f1"][0])
+        self.assertAlmostEqual(acc["train_f1_delta"], final["train"]["micro_f1"][0] - base["train"]["micro_f1"][0])
+        self.assertNotAlmostEqual(acc["gate_f1_delta"], acc["train_f1_delta"])
+        self.assertEqual(acc["gate_tp_delta"], 8)  # the 4 R1 and 4 R5 gate labels
         self.assertEqual([h["version"] for h in st["history"]], ["v000", "v001", "v001", "v001"])
         self.assertEqual(st["stop_reason"], "max_rounds")
         self.assertEqual(st["reproducibility"], {"gate_f1_delta": 0.0, "network_calls": 0})
         self.assertEqual(w.calls("test"), 0)
+
+    def test_tie_on_gate_f1_goes_to_the_smaller_diff(self):
+        old = ev.load_prompt(os.path.join(REPO, "prompts", "v000.json"))["sections"]["decision_rules"]
+        _, cands, _ = self.go(World([[BOTH, patch(old + " FIXR1 FIXR5.")], [DUD]]))
+        self.assertEqual([c["approved"] for c in cands[:2]], [False, True])
+
+    def test_a_win_resets_the_no_progress_streak(self):
+        with mock.patch.object(run, "ROUNDS", 4):
+            st, _, _ = self.go(World([[DUD], [BOTH], [DUD], [DUD]]))
+        self.assertEqual((st["stop_reason"], len(st["history"])), ("max_rounds", 5))
 
     def test_no_progress_stop(self):
         st, cands, _ = self.go(World([[DUD, DUD, DUD]]))
@@ -289,6 +305,28 @@ class RobustnessTest(Base):
         self.assertEqual(cands[0]["reason"], "unstable_on_rerun")
         self.assertFalse(cands[3]["approved"], "identical patch approved in round 2")
 
+    def test_same_patch_gets_one_try_whatever_its_place_or_padding(self):
+        def hook(case, system, n):  # the first stability rerun is bad, later ones would pass
+            if "FIXR1" in system and case["split"] == "gate" and n == 2:
+                return reply(case, BASE_RULES)
+        padded = patch(BOTH["new_text"] + " ")
+        st, _, _ = self.go(World([[BOTH, BOTH, padded], [padded], [DUD]], hook))
+        self.assertEqual(st["accepted"], [])
+
+    def test_known_final_prompt_is_not_rescored_on_test(self):  # G7
+        self.go(World([[BOTH], [DUD]]), skip_test=False)
+        with open(run.LEDGER, encoding="utf-8") as f:
+            ledger = json.load(f)
+        base = ev.load_prompt(os.path.join(self.tmp, "prompts", "v000.json"))
+        del next(iter(ledger.values()))[run.prompt_hash(base)]  # as if v000 had been edited since
+        run.save_json(run.LEDGER, ledger)
+        shutil.rmtree(os.path.join(self.tmp, "cache"))
+        w = World([[BOTH], [DUD]])
+        _, _, err = self.go(w, skip_test=False)
+        self.assertIn("refused", err)
+        self.assertEqual(w.calls("test"), 0)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "REPORT.md")))
+
     def test_curly_apostrophe_does_not_bypass_copy_check(self):
         base = ev.load_prompt(os.path.join(REPO, "prompts", "v000.json"))
         ad = "You're ready when we're here and it's easy"
@@ -301,7 +339,7 @@ class RobustnessTest(Base):
 
     def test_lone_surrogate_in_patch_does_not_crash(self):
         try:
-            self.go(World([[patch("bad \ud800 text")], [DUD]]))
+            self.go(World([[patch("bad \ud800 text"), patch("x", section="\ud800")], [DUD]]))
         except UnicodeEncodeError as e:
             self.fail(f"cmd_run crashed: {e}")
 
@@ -311,6 +349,12 @@ class RobustnessTest(Base):
             report.write(self.dir)
         except KeyError as e:
             self.fail(f"report.write crashed: KeyError {e}")
+
+    def test_abort_mid_round_keeps_finished_verdicts(self):
+        w = World([[DUD, BOTH, GOOD1]], lambda c, s, n: (503, {}, b"down") if "FIXR1 FIXR5" in s else None)
+        st, cands, err = self.go(w)
+        self.assertIn("abort", err)
+        self.assertEqual([(c["cand"], c["reason"]) for c in cands], [(1, "no_f1_gain")])
 
     def test_reuse_banner_only_when_test_was_reused(self):
         self.go(World([[DUD]]), skip_test=False, reuse_test=True)  # empty ledger: first scoring ever

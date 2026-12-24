@@ -74,7 +74,7 @@ def cmd_gen_data(a):
             sys.exit(f"freeze refused: {why}")
         if not print_baseline(cases):
             sys.exit("freeze refused: keyword baseline >= 0.70, regenerate harder ads")
-        print(f"spot-check {why}; frozen data/dataset.jsonl sha256 {gd.freeze()}")
+        print(f"{why}; frozen data/dataset.jsonl sha256 {gd.freeze()}")
         return 0
     if os.path.exists(gd.DATASET) and not os.path.exists(gd.DRAFT):  # already frozen: check it, no calls
         check_dataset()
@@ -133,6 +133,7 @@ class Run:
                       "skip_test": skip_test, "reuse_test": False, "history": [], "accepted": [],
                       "stop_reason": None, "api_failures": 0, "completed": False}
         self.exhausted = 0
+        self.open_records = []  # verdicts of the round in progress, not yet in candidates.jsonl
 
     def save(self):
         save_json(os.path.join(self.dir, "run.json"), self.state)
@@ -145,6 +146,9 @@ class Run:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def abort(self, why):
+        for rec in self.open_records:
+            if rec["reason"]:  # a verdict was reached before the abort
+                self.log(rec)
         self.state["stop_reason"] = "aborted_api"
         self.save()
         sys.exit(f"abort: {why} State is in {os.path.relpath(self.dir, gd.ROOT)}; "
@@ -254,6 +258,7 @@ def cmd_run(a):
                                        rejections, CANDIDATES, ads)
         version = f"v{len(st['accepted']) + 1:03d}"
         records, passers = [], []
+        R.open_records = records
         for k, (patch, why) in enumerate(proposals, 1):
             patch = patch or {"section": None, "new_text": None, "rationale": None}
             rec = {"round": rnd, "cand": k, "cluster": cluster, "section": patch["section"],
@@ -274,6 +279,7 @@ def cmd_run(a):
                 rejections.append({"round": rnd, "version": cur["prompt"]["version"], "section": rec["section"] or "?",
                                    "new_text": rec["new_text"], "rationale": rec["rationale"] or "(invalid reply)",
                                    "reason": rec["reason"]})
+        R.open_records = []
         streak = 0 if winner else streak + 1
         if winner:
             cand, rec = winner
@@ -290,13 +296,17 @@ def cmd_run(a):
     calls = gc.network_calls  # S8: the final prompt re-scored from cache must match exactly with 0 calls
     replay = R.review(cur["prompt"], split["gate"])
     st["reproducibility"] = {"gate_f1_delta": f1(replay) - f1(cur["gate"]), "network_calls": gc.network_calls - calls}
-    if not a.skip_test:
+    known = not a.reuse_test and prompt_hash(cur["prompt"]) in read_ledger().get(digest, {})
+    if not a.skip_test and not known:
         st["test"] = score_test(R, digest, base, cur["prompt"], split["test"])
     st["completed"] = True
     R.save()
     report.write(R.dir)
     print(f"stop reason: {st['stop_reason']}  final {st['final_version']}  "
           f"run folder {os.path.relpath(R.dir, gd.ROOT)}")
+    if known and not a.skip_test:
+        sys.exit(f"refused: final prompt {st['final_version']} was already scored on test for this dataset (G7). "
+                 "The report has no test scores; --reuse-test would score it again and say so.")
     return 0
 
 
