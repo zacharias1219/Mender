@@ -73,6 +73,7 @@ def build():
     def noted(pattern, text=limits):
         return re.search(pattern, text).group(1)
 
+    power = noted(r"Fixes all of R1 \|[^|]*\|[^|]*\| ([\d.]+ to [\d.]+)", read(ROOT, "README.md")).split(" to ")
     pilots = int(noted(r"proposed (\d+) patches"))
     gate_m, test_m = splits["gate"], splits["test"]
     base = {"tp": gate_m["micro_f1"][1], "fp": gate_m["precision"][2] - gate_m["precision"][1],
@@ -96,7 +97,8 @@ def build():
         "again_right_1": sum(twice[0]), "again_right_2": sum(twice[1]),
         "again_flips": sum(a != b for a, b in zip(*twice)),
         "min_f1": f3(gate.MIN_F1_GAIN), "min_tp": gate.MIN_TP_GAIN,
-        "run_calls": noted(r"run plus test scoring \| ~(\d+)"), "per_day": noted(r"limit-requests=(\d+)"),
+        "run_calls": noted(r"run is now about (\d+) calls"), "per_day": noted(r"limit-requests=(\d+)"),
+        "power_low": f"{float(power[0]):.0%}", "power_high": f"{float(power[1]):.0%}",
         "one_ad": noted(r"one case moves a metric by about ([\d.]+\d)", read(ROOT, "README.md")),
         "crit_pass": sum(s == "PASS" for _, s in criteria),
         "crit_all": len(criteria), "sha": run["dataset_sha256"][:8],
