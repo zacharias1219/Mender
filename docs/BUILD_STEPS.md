@@ -33,7 +33,7 @@ Acceptance checks
    present in a cache entry.
 4. Open `LIMITS.md`, which you fill in from your Groq console: requests and tokens per
    minute and per day, for both models. Compare with ARCHITECTURE.md section 8 (about 90
-   calls for data, about 1,750 worst case for 8 rounds).
+   calls for data, about 2,700 worst case for 8 rounds).
    Expected: it fits, or you lower `ROUNDS` and `CANDIDATES` in `run.py` and write the new
    worst case in `LIMITS.md`.
 

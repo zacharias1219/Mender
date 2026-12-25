@@ -335,7 +335,7 @@ def validate(cases):
            if sum(r in rules_of(c) for c in by[s]) < FLOOR[s]]
     out.append(("C1", not low, "below floor: " + ", ".join(low) if low else "rule floors met"))
     bad = [s for s in held if sum(not c["labels"] for c in by[s]) < 2 or not any(
-        "near_miss" in c["flags"] and not c["labels"] and all(has(c["text"], x) for x in N1_PHRASES)
+        "near_miss" in c["flags"] and not c["labels"] and not check_case(c, True)
         for c in by[s])]
     out.append(("C2", not bad, f"no N1 or < 2 clean in {bad}" if bad else "N1 present in gate and test"))
     bad = []

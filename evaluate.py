@@ -82,11 +82,18 @@ def micro(results):
 
 
 def load_prompt(path):
+    """The prompt file's contents. Raises ValueError, naming the file, if it is not a valid prompt."""
     with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    sections = data["sections"]
-    if set(sections) != set(SECTIONS):
-        raise ValueError(f"prompt must have exactly the sections {SECTIONS}")
+        try:
+            data = json.load(f)
+        except ValueError as e:
+            raise ValueError(f"{path} is not valid JSON: {e}") from None
+    sections = data.get("sections") if isinstance(data, dict) else None
+    if not isinstance(sections, dict) or set(sections) != set(SECTIONS) \
+            or not all(isinstance(s, str) for s in sections.values()):
+        raise ValueError(f"{path} must hold \"sections\" with exactly these text entries: {', '.join(SECTIONS)}")
+    if not isinstance(data.get("version"), str):
+        raise ValueError(f"{path} must hold a \"version\" name, such as v000")
     return data
 
 
@@ -121,7 +128,7 @@ def review_case(prompt, case, cache_dir=gc.DEFAULT_CACHE, bypass_cache=False):
     entry = gc.chat(REVIEWER, build_messages(prompt, case["text"]), cache_dir=cache_dir,
                     bypass_cache=bypass_cache, **REVIEW_PARAMS)
     preds = parse_review(entry["content"]) if entry["finish_reason"] == "stop" else None
-    tokens_used = entry.get("usage", {}).get("total_tokens", 0)
+    tokens_used = (entry.get("usage") or {}).get("total_tokens", 0)
     res = score_case(case, preds or [])
     res.update({"case_id": case["id"], "parsed": preds is not None, "preds": preds or [],
                 "tokens": tokens_used})

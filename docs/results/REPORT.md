@@ -15,14 +15,14 @@ Dataset sha256 `c6cc2e21d334541ba16715ed231ff5afe62f42b1e4d5de05e16272c50ea073de
 | S2 | a rejected candidate with a logged reason code | PASS | case_regression 1, no_f1_gain 4, parse_failures 1, precheck_failed 2, rule_recall_drop 1 |
 | S3 | test micro F1 >= baseline + 0.050, more cases improved than worsened | FAIL | 0.809 -> 0.809 (+0.000); improved 0, worsened 0 |
 | S4 | test case accuracy >= baseline + 0.050 | FAIL | 0.704 -> 0.704 (+0.000) |
-| S5 | no test rule recall below baseline | PASS | none below |
-| S6 | parse failures, final <= baseline and <= 5% | PASS | 0.000 -> 0.000 |
+| S5 | no test rule recall below baseline | PASS | none below (trivial: final prompt is v000) |
+| S6 | parse failures, final <= baseline and <= 5% | PASS | 0.000 -> 0.000 (trivial: final prompt is v000) |
 | S7 | gate self-test: 3 bad candidates rejected | PASS | 3/3 (flag everything: no_f1_gain, flag nothing: no_f1_gain, helps one rule, wrecks another: rule_recall_drop) |
 | S8 | re-run from cache: score delta 0.000 | PASS | delta 0.000, 0 network calls |
-| S9 | spot-check >= 14 of 15 | PASS | 15/15 |
+| S9 | spot-check >= 14 of 15 | PASS | spot-check 15/15 |
 | S10 | 90 ads, 26 clean, rule floors, keyword F1 < 0.70 on gate and test | PASS | 90 ads, 26 clean, floors met, keyword gate 0.548 test 0.407 |
-| S11 | full run on the free tier, 0 unrecovered API failures | PASS | completed True, 0 exhausted calls, all recovered |
-| S12 | test clean FPR <= baseline, adversarial recall >= baseline | PASS | FPR 0.000 -> 0.000; adversarial recall 0.667 -> 0.667 |
+| S11 | full run on the free tier, 0 unrecovered API failures | PASS | 0 exhausted calls, all recovered |
+| S12 | test clean FPR <= baseline, adversarial recall >= baseline | PASS | FPR 0.000 -> 0.000; adversarial recall 0.667 -> 0.667 (trivial: final prompt is v000) |
 
 ## Test (held out, scored once per prompt): v000 vs v000
 

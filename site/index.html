@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mender results</title>
+<meta name="claude:search" content="Results site for Mender, a harness in which one AI proposes fixes to another AI's prompt and plain code decides whether each fix stays. A torn red cloth fills the first screen and visitors offer it recorded patches, then read ads with the reviewer, browse 15 patches and try the gate's first check. Also called the Mender report or patch sample book.">
+<meta name="description" content="Mender lets one AI rewrite another AI's instructions, and plain code decides whether the rewrite stays. See every recorded patch and what happened to it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<noscript><style>.patch, .tag, #offer, .menu, .reader, .bench, .book, .cmd .btn { display: none } .links { display: flex; flex-wrap: wrap }</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero" id="top">
+  <picture class="cloth">
+    <source media="(max-width: 900px)" srcset="img/cloth-tall.webp" width="1000" height="1900">
+    <img src="img/cloth-wide.webp" width="2000" height="1250" alt="Red woven cloth with a frayed hole torn in it." fetchpriority="high">
+  </picture>
+  <canvas class="cloth" id="light" aria-hidden="true"></canvas>
+
+  <nav aria-label="Main">
+    <a class="brand" href="#top">Mender</a>
+    <div class="links">
+      <a href="#reviewer">The reviewer</a>
+      <a href="#loop">How it works</a>
+      <a href="#patches">Patches</a>
+      <a href="#gate">Try the gate</a>
+      <a href="#results">Results</a>
+      <a href="https://github.com/zacharias1219/Mender">GitHub</a>
+    </div>
+    <details class="menu"><summary>Menu</summary>
+      <div>
+        <a href="#reviewer">The reviewer</a>
+        <a href="#loop">How it works</a>
+        <a href="#patches">Patches</a>
+        <a href="#gate">Try the gate</a>
+        <a href="#results">Results</a>
+        <a href="https://github.com/zacharias1219/Mender">GitHub</a>
+      </div>
+    </details>
+  </nav>
+
+  <div class="pitch">
+    <h1 data-words>No patch has held yet.</h1>
+    <p>Mender asks one AI to rewrite another AI's instructions, then lets plain code decide whether the rewrite stays. The code has judged <b data-n="judged">37</b> rewrites and approved <b data-n="approved">0</b>.</p>
+    <div class="acts">
+      <button class="btn" id="offer" type="button">Offer it a patch</button>
+      <a class="btn line" href="#patches">See the patches</a>
+    </div>
+  </div>
+
+  <img class="patch" id="patch" src="img/nov-1-1.webp" width="520" height="520" alt="" draggable="false">
+  <p class="tag" id="tag" role="status"><b>Drag the patch over the hole</b><span>Each one is a real rewrite from a recorded run.</span></p>
+</header>
+
+<main id="main">
+
+<section class="band paper" id="reviewer">
+  <div class="wrap">
+    <div class="head">
+      <h2 data-words>The reviewer reads an ad and marks what breaks the rules</h2>
+      <p>It is a small language model working from a written prompt. It checks telehealth ads against six rules, and it must quote the words that break each one. A right rule with a wrong quote scores as a mistake.</p>
+    </div>
+    <div class="reader">
+      <div class="ad">
+        <p id="ad"></p>
+        <div class="turn">
+          <button class="round" id="prev" type="button" aria-label="Previous ad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 18L4 12L10 6"/></svg></button>
+          <span id="where">Ad</span>
+          <button class="round" id="next" type="button" aria-label="Next ad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12H20M14 18L20 12L14 6"/></svg></button>
+        </div>
+      </div>
+      <div class="marks" aria-live="polite">
+        <h3 id="score"></h3>
+        <ul id="found"></ul>
+      </div>
+    </div>
+    <p class="note">These are the <span data-n="train_ads">36</span> training ads, as reviewed with the unchanged prompt on 24 December 2026. Every ad and brand is synthetic.</p>
+    <noscript><p class="note">The interactive parts need JavaScript. The same records are in <a href="https://github.com/zacharias1219/Mender/tree/main/docs/results">docs/results</a> on GitHub.</p></noscript>
+  </div>
+</section>
+
+<section class="band pink" id="hole">
+  <div class="wrap split">
+    <div class="head">
+      <h2 data-words>The hole is in rule one</h2>
+      <p>Each stitch is one violation across all <span data-n="ads">90</span> ads, scored in November. The reviewer finds most of them. For missing disclosures it found <b data-n="r1_hit">1</b> of <b data-n="r1_all">14</b>.</p>
+      <p>Much of that hole was cut on purpose. The first prompt scored too well to leave anything to repair, so its rule definitions were shortened, with approval, and the list of required notices went with them. The original text is longer than the growth limit allows, so no patch can simply put it back.</p>
+    </div>
+    <div class="rules" id="rules"></div>
+  </div>
+</section>
+
+<section class="band plum" id="loop">
+  <div class="wrap">
+    <div class="head">
+      <h2 data-words>A rewrite has to earn its place</h2>
+      <p>The model that writes a patch never grades it, and is never shown the gate ads that decide it.</p>
+    </div>
+    <div class="seam" aria-hidden="true"><i id="thread"></i></div>
+    <ol class="steps">
+      <li><h3>Review</h3><p>The reviewer reads the <span data-n="train_ads">36</span> training ads. Code compares its answers with the labels.</p></li>
+      <li><h3>Repair</h3><p>A larger model sees up to <span data-n="examples">5</span> of the mistakes and proposes <span data-n="candidates">3</span> rewrites, each to one section of the prompt.</p></li>
+      <li><h3>Gate</h3><p>Code tries each rewrite on <span data-n="gate_ads">27</span> gate ads that are never shown to the repair model, and checks that nothing broke.</p></li>
+      <li><h3>Answer</h3><p>The best rewrite that passes becomes the new prompt. A refused one sends back a single reason code and nothing else.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band paper" id="patches">
+  <div class="wrap">
+    <div class="head">
+      <h2 data-words>Every recorded patch, and what stopped it</h2>
+      <p>The bars show how far each patch moved F1, a score that balances missed violations against false alarms, on the ads it was graded on. The dashed line is the gain the gate asks for. Choose a patch to read it.</p>
+      <p class="weaves">The weave shows which section it rewrote: stripes for the role, checks for the rule definitions, herringbone for the decision rules.</p>
+    </div>
+    <div class="book">
+      <div class="list" id="list"></div>
+      <article class="open" id="open"></article>
+    </div>
+    <p class="note">The gate has judged <span data-n="judged">37</span> patches. The text of <span data-n="recorded_judged">13</span> of them is on record, plus <span data-n="unscored">2</span> that were never scored because the daily quota ran out. The other <span data-n="pilot_patches">24</span> came from four November pilots whose logs were not kept.</p>
+  </div>
+</section>
+
+<section class="band blue" id="gate">
+  <div class="wrap split">
+    <div class="head">
+      <h2 data-words>Try to pass the scoring check</h2>
+      <p>In November the prompt found <span data-n="base_tp">16</span> of <span data-n="base_labels">25</span> violations in the gate ads and raised <span data-n="base_fp">7</span> false alarms. Set what your patch would do, or load what a real one did.</p>
+      <p>This check wants F1 up by at least <span data-n="min_f1">0.030</span> and at least <span data-n="min_tp">2</span> more violations found. It runs here with the same arithmetic as the gate.</p>
+      <div class="presets" id="presets"></div>
+    </div>
+    <div class="bench">
+      <div class="dial"><label for="tp">Violations found</label><div><input id="tp" type="range" min="0" max="25" value="18"><output id="tpv" for="tp"></output></div></div>
+      <div class="dial"><label for="fp">False alarms</label><div><input id="fp" type="range" min="0" max="30" value="5"><output id="fpv" for="fp"></output></div></div>
+      <p class="f1"><span>F1</span><b id="f1"></b><em id="df1"></em></p>
+      <p class="verdict" id="verdict" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<section class="band pink" id="noise">
+  <div class="wrap">
+    <div class="head">
+      <h2 data-words>The same prompt, measured twice, gives two scores</h2>
+      <p>On 24 December the unchanged prompt read the same <span data-n="gate_ads">27</span> ads twice, minutes apart. F1 moved by <b data-n="again_gap">0.029</b>, almost the whole <b data-n="min_f1">0.030</b> the gate asks for, and <span data-n="again_flips">3</span> ads changed outcome. In November the same prompt had scored <b data-n="gate_f1_nov">0.667</b>, though changes on the model host's side may explain part of that larger gap.</p>
+    </div>
+    <div class="twice" id="twice">
+      <div><p><b data-n="again_1">0.744</b> first reading, <span data-n="again_right_1">17</span> ads fully right</p><div class="row"></div></div>
+      <div><p><b data-n="again_2">0.773</b> second reading, <span data-n="again_right_2">18</span> ads fully right</p><div class="row"></div></div>
+    </div>
+    <p class="note">One stitch per ad. A filled stitch is an ad the reviewer got fully right, and the ringed ones changed between readings. This is why a gain in F1 is never enough by itself: the gate also asks for more violations found, re-queries every loss, and runs a winner again.</p>
+  </div>
+</section>
+
+<section class="band paper" id="results">
+  <div class="wrap">
+    <div class="head">
+      <h2 data-words>Nine of fifteen criteria pass. The main one does not.</h2>
+      <p>These were set before the full run of 8 November. That run tried <span data-n="nov_recorded">9</span> patches over <span data-n="rounds">3</span> rounds and approved none, so the final prompt is the one it started with. On the locked test ads it scores F1 <b data-n="test_f1">0.809</b> and gets <span data-n="test_acc">19 of 27</span> ads fully right.</p>
+    </div>
+    <div class="crit" id="crit"></div>
+    <p class="note">S5, S6 and S12 pass without proving much, because with no approved patch they compare the prompt with itself. S11 was met, but November's work as a whole was spread over four free accounts.</p>
+  </div>
+</section>
+
+<section class="band plum" id="limits">
+  <div class="wrap split">
+    <div>
+      <h2 data-words>What these results cannot tell you</h2>
+      <ul>
+        <li>All <span data-n="ads">90</span> ads are synthetic, so the scores describe the loop and say nothing about real compliance. None of this is legal advice.</li>
+        <li>The groups of ads are small. One ad can move a score by about <span data-n="one_ad">0.03</span>. The full run was also cut to <span data-n="rounds">3</span> rounds, where the plan called for 8.</li>
+        <li>The gate ads were reused across runs, and the repair model's input was tuned after seeing gate outcomes. No test score was used for tuning.</li>
+        <li>One model wrote the ads and also writes the patches, and the reviewer comes from the same family. They may share blind spots.</li>
+        <li>No real patch has passed every check, so the approval path is covered by offline tests only.</li>
+      </ul>
+    </div>
+    <div>
+      <h2 data-words>What comes next</h2>
+      <ul>
+        <li>Improve the repair model. In December its input changed, and all <span data-n="dec_scored">3</span> patches scored since then lowered F1.</li>
+        <li>Finish another full run. It needs about <span data-n="run_calls">400</span> reviewer calls, and the free tier allowed <span data-n="per_day">100</span> a day in December.</li>
+        <li>Mark that run as a second look at the test ads, because this prompt has already been scored on them.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="end">
+  <div class="wrap">
+    <h2 data-words>Bring a better patch</h2>
+    <p>The harness is plain Python with no packages to install. The tests run offline, without a key.</p>
+    <div class="cmd"><pre id="cmd">git clone https://github.com/zacharias1219/Mender
+cd Mender
+python -m unittest discover tests</pre><button class="btn" id="copy" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22H15C17.8284 22 19.2426 22 20.1213 21.1213C21 20.2426 21 18.8284 21 16V11C21 8.17157 21 6.75736 20.1213 5.87868C19.2426 5 17.8284 5 15 5H12C9.17157 5 7.75736 5 6.87868 5.87868C6 6.75736 6 8.17157 6 11V16C6 18.8284 6 20.2426 6.87868 21.1213C7.75736 22 9.17157 22 12 22Z"/><path d="M6 19C4.34315 19 3 17.6569 3 16V10C3 6.22876 3 4.34315 4.17157 3.17157C5.34315 2 7.22876 2 11 2H15C16.6569 2 18 3.34315 18 5"/></svg><span>Copy</span></button></div>
+    <a class="btn line" href="https://github.com/zacharias1219/Mender">Open the repository <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18L18 6M18 15V6H9"/></svg></a>
+    <div class="fine">
+      <p>The scores and counts here are read from <a href="https://github.com/zacharias1219/Mender/tree/main/docs/results">the recorded runs</a>. The November pilots are the exception: their count comes from notes made at the time. Dataset <code data-n="sha">c6cc2e21</code>.</p>
+      <p>The cloth is original artwork, computed thread by thread for this site. Icons are from Solar (CC BY 4.0).</p>
+    </div>
+  </div>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

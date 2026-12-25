@@ -426,6 +426,76 @@ class CriteriaTest(Base):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "REPORT.md")))
 
 
+class CriteriaThresholdTest(unittest.TestCase):
+    """PRD section 6 thresholds, each checked just on either side of its limit."""
+
+    def passed(self, base=(), final=(), before=(False, False), after=(True, False), calls=0, **patch):
+        def scores(changes):
+            m = {"micro_f1": 0.5, "case_accuracy": 0.5, "parse_failure_rate": 0.0, "clean_fpr": 0.25,
+                 "adversarial_recall": 0.5, **{f"rule_recall[{r}]": 0.5 for r in ev.RULES}, **dict(changes)}
+            return {k: (v, 1, 2) for k, v in m.items()}
+        accepted = {"train_f1_delta": 0.01, "gate_f1_delta": 0.03, "gate_tp_delta": 2, "requeried": 0, **patch}
+        st = {"accepted": [accepted], "dataset_sha256": gd.sha256(gd.DATASET), "completed": True,
+              "api_failures": 0, "stop_reason": "max_rounds",
+              "reproducibility": {"gate_f1_delta": 0.0, "network_calls": calls},
+              "test": {"v000": {"metrics": scores(base), "correct": dict(zip("xy", before))},
+                       "final": {"metrics": scores(final), "correct": dict(zip("xy", after))}}}
+        return {row[0]: row[2] for row in report.criteria(st, [])}
+
+    def test_everything_on_the_limit_passes(self):
+        rows = self.passed(final={"micro_f1": 0.55, "case_accuracy": 0.55})
+        self.assertEqual([k for k, ok in rows.items() if not ok], ["S2"])  # no rejected candidate here
+
+    def test_just_past_each_limit_fails(self):
+        parse = {"parse_failure_rate": 2 / 27}
+        for sid, kw in (("S1a", {"train_f1_delta": 0.0}), ("S1b", {"gate_f1_delta": 0.029}),
+                        ("S3", {"final": {"micro_f1": 0.549}}),
+                        ("S3", {"final": {"micro_f1": 0.55}, "before": (True, False), "after": (False, True)}),
+                        ("S4", {"final": {"case_accuracy": 0.549}}), ("S5", {"final": {"rule_recall[R3]": 0.25}}),
+                        ("S6", {"base": parse, "final": parse}), ("S8", {"calls": 1}),
+                        ("S12", {"final": {"adversarial_recall": 0.25}}), ("S12", {"final": {"clean_fpr": 0.5}})):
+            with self.subTest(sid=sid, **kw):
+                self.assertFalse(self.passed(**kw)[sid])
+
+    def test_keyword_baseline_at_the_limit_fails_s10(self):
+        with mock.patch.object(gd, "keyword_baseline", return_value={s: {"micro_f1": 0.70} for s in gd.SPLITS}):
+            self.assertFalse(self.passed()["S10"])
+
+
+class CommandErrorTest(Base):
+    """A mistake on the command line gets one readable line, never a traceback."""
+
+    def message(self, module, *argv):
+        with mock.patch.object(sys, "argv", ["x", *argv]), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as e:
+            module.main()
+        self.assertIsInstance(e.exception.code, str)
+        return e.exception.code
+
+    def test_eval_with_a_missing_or_broken_prompt_file(self):
+        self.assertIn("nope.json", self.message(run, "eval", "--split", "train", "--prompt", "nope.json"))
+        path = os.path.join(self.tmp, "broken.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{")
+        self.assertIn("broken.json", self.message(run, "eval", "--split", "train", "--prompt", path))
+        shutil.copy(path, os.path.join(self.tmp, "prompts", "v000.json"))
+        self.assertIn("v000.json", self.message(run, "run", "--skip-test"))
+
+    def test_eval_when_the_api_fails_says_how_to_resume(self):
+        v000 = os.path.join(self.tmp, "prompts", "v000.json")
+        with mock.patch.dict(os.environ):
+            del os.environ["GROQ_API_KEY"]
+            msg = self.message(run, "eval", "--split", "train", "--prompt", v000)
+        self.assertIn("GROQ_API_KEY is not set", msg)
+        self.assertIn("cache", msg)
+
+    def test_report_on_a_folder_that_is_not_a_run(self):
+        self.assertIn("run.json", self.message(report, os.path.join(self.tmp, "nope")))
+        with open(os.path.join(self.tmp, "run.json"), "w", encoding="utf-8") as f:
+            f.write("{")
+        self.assertIn("run.json", self.message(report, self.tmp))
+
+
 class GenDataTest(Base):
     def test_validate_checks_the_frozen_dataset_without_calls(self):
         with mock.patch.object(gc, "_post", side_effect=AssertionError("API called")), \

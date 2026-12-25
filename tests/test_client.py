@@ -144,6 +144,38 @@ class ClientTest(unittest.TestCase):
             self.call()
         self.assertEqual(fake.sent, [])
 
+    def test_plain_500_is_retried(self):
+        fake = self.use((500, {}, b"{}"), ok("pong"))
+        self.assertEqual(self.call()["content"], "pong")
+        self.assertEqual(len(fake.sent), 2)
+
+    def test_null_message_is_retried_as_malformed(self):
+        null = (200, {}, json.dumps({"choices": [{"message": None, "finish_reason": "stop"}]}).encode())
+        fake = self.use(null, ok("pong"))
+        self.assertEqual(self.call()["content"], "pong")
+        self.assertEqual(len(fake.sent), 2)
+
+    def test_params_are_part_of_the_cache_key(self):
+        self.use(ok("cold"), ok("hot"))
+        self.assertEqual(self.call(temperature=0)["content"], "cold")
+        self.assertEqual(self.call(temperature=1)["content"], "hot")
+
+    def test_entry_stored_under_another_key_is_not_served(self):  # G12
+        self.use(ok("one"), ok("two"))
+        self.call()
+        path, = self.files()
+        with open(path, encoding="utf-8") as f:
+            entry = json.load(f)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({**entry, "key": "other"}, f)
+        self.assertEqual(self.call()["content"], "two")
+
+    def test_interrupted_cache_write_leaves_no_entry(self):  # G12
+        self.use(ok("pong"))
+        with mock.patch.object(gc.os, "replace", side_effect=OSError("disk")), self.assertRaises(OSError):
+            self.call()
+        self.assertEqual(self.files(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
