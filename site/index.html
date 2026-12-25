@@ -122,7 +122,7 @@
       <div class="list" id="list"></div>
       <article class="open" id="open"></article>
     </div>
-    <p class="note">The gate has judged <span data-n="judged">37</span> patches. The text of <span data-n="recorded_judged">13</span> of them is on record, plus <span data-n="unscored">2</span> that were never scored because the daily quota ran out. The other <span data-n="pilot_patches">24</span> came from four November pilots whose logs were not kept.</p>
+    <p class="note">The gate has judged <span data-n="judged">37</span> patches. The text of <span data-n="recorded_judged">13</span> of them is on record, plus <span data-n="unscored">2</span> that were never scored because the daily quota ran out. The other <span data-n="pilot_patches">24</span> came from four November pilots whose logs were not kept. All of them were written before the repair step was rebuilt on 25 December, when the model still saw up to 5 mistakes and its patches went straight to the gate ads.</p>
   </div>
 </section>
 
@@ -177,13 +177,14 @@
         <li>The groups of ads are small. One ad can move a score by about <span data-n="one_ad">0.03</span>. The full run was also cut to <span data-n="rounds">3</span> rounds, where the plan called for 8.</li>
         <li>The gate ads were reused across runs, and the repair model's input was tuned after seeing gate outcomes. No test score was used for tuning.</li>
         <li>One model wrote the ads and also writes the patches, and the reviewer comes from the same family. They may share blind spots.</li>
+        <li>Since 25 December a quote must share two words with the labelled one to count. The saved December scores are the same under that rule. The November ones cannot be checked again, because the replies were not saved.</li>
         <li>No real patch has passed every check, so the approval path is covered by offline tests only.</li>
       </ul>
     </div>
     <div>
       <h2 data-words>What comes next</h2>
       <ul>
-        <li>Improve the repair model. In December its input changed, and all <span data-n="dec_scored">3</span> patches scored since then lowered F1.</li>
+        <li>Score the rebuilt repair step. It has no gate results yet. The <span data-n="dec_scored">3</span> patches scored in December, before the rebuild, all lowered F1.</li>
         <li>Finish another full run. It needs about <span data-n="run_calls">400</span> reviewer calls, and the free tier allowed <span data-n="per_day">100</span> a day in December.</li>
         <li>Mark that run as a second look at the test ads, because this prompt has already been scored on them.</li>
       </ul>
