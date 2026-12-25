@@ -122,5 +122,19 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(out["helps one rule, wrecks another"], "rule_recall_drop")
 
 
+class Always(unittest.TestCase):
+    def test_keeps_only_what_every_run_got_right(self):
+        c = case("a", "gate", ["R1", "R2"])
+        both, one = res(c, ["R1", "R2"]), res(c, ["R2"], ["R3"])
+        got, = gate.always([[both], [one], [both]])
+        self.assertEqual((got["tp_rules"], got["fp_rules"], got["fn_rules"]), (["R2"], ["R3"], ["R1"]))
+        self.assertEqual((got["tp"], got["fp"], got["fn"], got["parsed"]), (1, 1, 1, True))
+
+    def test_an_invalid_reply_in_any_run_means_not_always_correct(self):
+        c = case("a", "gate", [])
+        got, = gate.always([[res(c, [])], [res(c, [], parsed=False)], [res(c, [])]])
+        self.assertFalse(gate.ev.correct(got))
+
+
 if __name__ == "__main__":
     unittest.main()

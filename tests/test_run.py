@@ -102,7 +102,7 @@ class Base(unittest.TestCase):
         main = os.path.join(self.tmp, "cache")
 
         def chat(model, messages, cache_dir=REAL_CACHE, **kw):  # callers bound the default at import
-            return REAL_CHAT(model, messages, cache_dir=main if cache_dir == REAL_CACHE else cache_dir, **kw)
+            return REAL_CHAT(model, messages, cache_dir=cache_dir.replace(REAL_CACHE, main), **kw)
 
         self.sleeps = []
         for target, name, new in (
@@ -158,6 +158,9 @@ class LoopTest(Base):
         self.assertIn(BOTH["new_text"], w.repairs[1])  # round 2 starts from v001
         self.assertEqual([c["reason"] for c in cands[:3]], [None, None, "no_f1_gain"])
         self.assertIn("passed the gate", cands[1]["detail"])  # passed but not selected
+        self.assertEqual(st["cost"]["network_calls"], gc.network_calls)
+        with open(os.path.join(self.dir, "REPORT.md"), encoding="utf-8") as f:
+            self.assertIn(f"Cost of this command: {gc.network_calls} network calls in ", f.read())
         self.assertEqual([c["approved"] for c in cands[:3]], [True, False, False])
         self.assertEqual(cands[3]["reason"], "no_f1_gain")  # DUD again, but against v001: tested afresh
         self.assertEqual([c["reason"] for c in cands[4:6]], ["precheck_failed"] * 2)  # repeat, junk
@@ -203,8 +206,46 @@ class LoopTest(Base):
                 _, cands, _ = self.go(w)
                 self.assertEqual(list(cands[0]["confirm_votes"]), [victim["id"]])
                 self.assertEqual(sum(n for (cid, s), n in w.reviews.items()
-                                     if cid == victim["id"] and "FIXR1" in s), 3)
+                                     if cid == victim["id"] and "FIXR1" in s),
+                                 3 if want else 5)  # an approved prompt is scored twice more as the new baseline
                 self.assertEqual(cands[0]["reason"], want)
+
+    def test_an_ad_right_once_by_luck_does_not_block_a_patch(self):
+        victim = next(c for c in CASES if c["split"] == "train" and [l["rule"] for l in c["labels"]] == ["R2"])
+        for scorings, want in ((3, None), (1, "rule_recall_drop")):
+            with self.subTest(scorings=scorings), mock.patch.object(run, "SCORINGS", scorings):
+                shutil.rmtree(os.path.join(self.tmp, "cache"), True)
+                _, cands, _ = self.go(World([[BOTH], [DUD]], lambda c, s, n: reply(c, set())
+                                            if c is victim and ("FIXR1" in s or n > 1) else None))
+                self.assertEqual(cands[0]["reason"], want)
+
+    def test_an_ad_right_every_time_still_blocks_a_patch(self):
+        victim = next(c for c in CASES if c["split"] == "gate" and [l["rule"] for l in c["labels"]] == ["R2"])
+        _, cands, _ = self.go(World([[BOTH], [DUD]], lambda c, s, n: reply(c, set())
+                                    if c is victim and "FIXR1" in s else None))
+        self.assertEqual(cands[0]["reason"], "rule_recall_drop")
+
+    def test_f1_is_compared_with_the_middle_scoring(self):
+        gate_ids = {c["id"] for c in CASES if c["split"] == "gate"}
+        rules = {1: set(), 2: BASE_RULES, 3: BASE_RULES | {"R1"}}  # worst, middle, best
+        st, _, _ = self.go(World([[DUD]], lambda c, s, n: reply(c, rules[n])
+                                 if c["id"] in gate_ids and "careful" not in s else None))
+        self.assertEqual(st["baseline"]["gate"]["rule_recall[R1]"][1], 0)
+        self.assertGreater(st["baseline"]["gate"]["rule_recall[R2]"][1], 0)
+
+    def test_extra_scorings_survive_an_abort(self):
+        done = []
+
+        def quota(case, system, n):
+            if len(done) >= 100:
+                return 429, {}, b"quota"
+            done.append(case["id"])
+        _, _, err = self.go(World([[DUD]], quota))
+        self.assertIn("abort", err)
+        w = World([[DUD]])
+        _, _, err = self.go(w)
+        self.assertIsNone(err)
+        self.assertEqual(sum(n for (_, s), n in w.reviews.items() if "careful" not in s), 3 * 63 - 100)
 
     def test_first_scored_run_ledger_and_report(self):
         st, _, err = self.go(World([[BOTH], [DUD]]), skip_test=False)
@@ -342,7 +383,8 @@ class RobustnessTest(Base):
                   if c["id"] == last and "FIXR1" in s and 2 <= n <= 7 else None)
         self.go(w)
         first = [c["id"] for c in CASES if c["split"] == "gate"][0]
-        self.assertEqual(sum(n for (cid, s), n in w.reviews.items() if cid == first and "FIXR1" in s), 2)
+        self.assertEqual(sum(n for (cid, s), n in w.reviews.items() if cid == first and "FIXR1" in s),
+                         4)  # the gate score, one rerun, and two more scorings once approved
 
     def test_length_then_json_validate_failed_does_not_crash(self):
         victim = next(c for c in CASES if c["split"] == "gate")

@@ -115,8 +115,8 @@ Reason codes (the only gate feedback the repair agent gets): `precheck_failed`,
 | ID | Guarantee | Enforced by |
 |---|---|---|
 | G1 | Gate micro F1 rises by at least +0.03 and true-positive pairs by at least 2 | gate.py constants |
-| G2 | No rule's recall drops, pooled train + gate, after confirmation | gate.py |
-| G3 | No fully correct case (train + gate) becomes wrong, after confirmation | gate.py |
+| G2 | No rule's recall drops below what all 3 baseline runs found, pooled train + gate, after confirmation | gate.py |
+| G3 | No case that was fully correct in all 3 baseline runs (train + gate) becomes wrong, after confirmation | gate.py |
 | G4 | Parse-failure rate does not rise | gate.py |
 | G5 | A winner passes again on a cache-bypassed rerun | run.py + gate.py |
 | G6 | Repair input is built from train only (ads, metrics, and train scores of rejected patches), plus reason codes | Test: no gate or test text or ID in the repair prompt |
@@ -126,6 +126,11 @@ Reason codes (the only gate feedback the repair agent gets): `precheck_failed`,
 | G10 | The API key never reaches disk | Test: grep run dir, cache, and logs for the key |
 | G11 | Repair agent has no tools, file, or network access; its reply must match the patch schema | repair.py: plain chat call, section whitelist, length cap |
 | G12 | A cache entry is complete or absent | groq_client.py writes a temp file then renames; reads validate JSON |
+
+Baseline scoring: the current prompt is scored 3 times on train and gate before any patch is
+judged, and an approved patch is scored twice more when it becomes the current prompt. G1, G4, and
+G5 compare with the middle run by micro F1. G2 and G3 protect what all 3 runs got right, so one
+lucky answer cannot block a patch (Richard, 2026-12-25). Runs before that date used one scoring.
 
 Confirmation: when a candidate loses a pair or turns a fully correct case wrong, those
 cases are re-queried twice with the cache bypassed. The loss counts only if the case

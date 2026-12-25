@@ -53,6 +53,7 @@ wins. Fix this file in the same change.
 |---|---|
 | Gate F1 gain / TP-pair gain | >= +0.03 / >= +2 |
 | Confirmation | 2 cache-bypassed re-queries, loss counts if it fails 2 of 3 |
+| Baseline scorings | 3 on train and gate; F1 against the middle run, G2/G3 protect what all 3 got right |
 | Winner stability rerun | gate split, cache bypassed, up to 3 reruns per round |
 | ROUNDS / CANDIDATES | spec 8 / 3; `run.py` has 3 / 3 (change only via LIMITS.md, before a full run) |
 | Stop | 8 rounds, or 3 consecutive all-rejected rounds. Abort on hash mismatch or 3 consecutive exhausted API calls |
@@ -74,8 +75,8 @@ from the word minimum. A correct rule with a bad quote counts as 1 FP plus 1 FN.
 
 ## Layout (repo root = `selfrepair/` in ARCHITECTURE §6)
 
-`groq_client.py gen_data.py evaluate.py repair.py gate.py run.py report.py demo.py` sit at the
-root. `demo.py` scripts both models for a keyless run and stamps its output SIMULATED. Then: `prompts/v000.json` (sections `role`, `rule_definitions`, `decision_rules`,
+`groq_client.py gen_data.py evaluate.py repair.py gate.py run.py report.py demo.py power.py` sit at the
+root. `power.py` simulates how often the gate approves patches of known effect (offline). `demo.py` scripts both models for a keyless run and stamps its output SIMULATED. Then: `prompts/v000.json` (sections `role`, `rule_definitions`, `decision_rules`,
 and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 `spotcheck.md`), `tests/` (offline, no key), `LIMITS.md`, `docs/`, `runs/<timestamp>/`
 (gitignored).
@@ -134,6 +135,9 @@ the page only; the harness stays standard library.
   of the copy check. Compare wordings on train data and 120b alone, before spending gate calls.
 - **Noise**: v000 re-scored fresh gave gate F1 0.744, then 0.773 minutes later (0.667 in
   November). Read any single F1 difference under about 0.05 as noise.
+- **Three baseline scorings** (Richard, 2026-12-25): with one scoring, a simulated full R1 fix passed the
+  gate 10% to 66% of the time; with three, 52% to 77%, and bad patches still under 1% (`power.py`).
+  Extra scorings live in `cache/scoring2` and `cache/scoring3`, so they resume. Thresholds are unchanged.
 
 ## Git
 
@@ -153,11 +157,12 @@ the page only; the harness stays standard library.
 | 2026-12-25 | site | Results site added in `site/`, built from recorded runs with no Groq calls. The older public report page is unchanged until Richard has seen this one |
 | 2026-12-25 | repair | Rebuilt the repair step on train data only (all failures shown, 3 drafts, rehearsal, train before gate). One drafted patch, scored live on 10 ads v000 gets wrong in train, got 8 right (also under the two-word quote rule). No gate score yet |
 | 2026-12-25 | scoring | Quotes must share 2 whole words with the labeled span (Richard's choice). PRs 3, 4 and 5 merged at Richard's request |
+| 2026-12-25 | playbook | Took Mender through Richard's project playbook. Added power.py, a cost line in REPORT.md, and three baseline scorings before patches are judged (Richard's choice). No Groq calls. Thresholds, dataset, prompt, and quote scoring unchanged |
 
 ## Open items
 
-1. **S1 is not met.** Needs a full run with the improved repair input: about 400 reviewer
-   calls, so 4 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
+1. **S1 is not met.** Needs a full run with the improved repair input: about 530 reviewer
+   calls, so 5 to 6 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
    `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
    before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The repair
    step was rebuilt on 2026-12-25 (see the status log); its first pilot waits for quota.
