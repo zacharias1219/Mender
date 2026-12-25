@@ -145,8 +145,9 @@ by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
 
 1. **S1 is not met.** Needs a full run with the improved repair input: about 400 reviewer
    calls, so 4 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
-   `--reuse-test`. A pilot on 2026-12-24 scored one patch before quota ran out (rejected); the
-   agent still spends one patch in three on a reworded `role` line, despite being told not to.
+   `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
+   before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The agent
+   still spends one patch in three on a reworded `role` line, which has only added false alarms.
 2. **For Richard:** very short quotes score as hits. EVAL_SPEC §4 counts containment, so the
    quote "a" matches any span that contains it. No reply seen so far exploits this. A minimum
    quote length would close it, but it changes the scoring rule.

@@ -132,8 +132,8 @@ the confirmed no-regression checks, and the stability rerun carry most of the we
   Results describe the loop, not real-world compliance, and none of this is legal advice.
 - **S1 not met.** 33 patches, 0 approved. In the full run, 4 of 9 fell short of the F1 gain,
   2 were too long, and 3 raised F1 but broke something else. A December pilot with improved
-  repair input ran out of quota after one patch was scored; that patch was rejected
-  (gate F1 0.744 to 0.604).
+  repair input was cut short by quota. Its patches pass the prechecks more often, but all 3
+  that were scored lowered gate F1 (from 0.744 to 0.604, 0.667, and 0.667).
 - **Baseline weakened on purpose.** The first v000 scored train F1 0.896, above the 0.80
   headroom bound. With Richard's approval its rule definitions were cut, which removed R1's
   list of required notices. R1 is the reviewer's weakest rule largely because of that edit.
