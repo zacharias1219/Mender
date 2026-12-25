@@ -1,4 +1,4 @@
-"""Build site/data.js from the recorded runs, so every number on the site traces to a file.
+"""Build site/data.js from the recorded runs, so the numbers on the site trace to a file.
 
 Run `python site/build_data.py` after adding results. tests/test_site.py fails when data.js or a
 number in index.html no longer matches the records.
@@ -68,7 +68,12 @@ def build():
 
     all_patches = patches()
     judged = sum(p["reason"] is not None for p in all_patches)
-    pilots = int(re.search(r"proposed (\d+) patches", read(ROOT, "LIMITS.md")).group(1))
+    limits = read(ROOT, "LIMITS.md")
+
+    def noted(pattern, text=limits):
+        return re.search(pattern, text).group(1)
+
+    pilots = int(noted(r"proposed (\d+) patches"))
     gate_m, test_m = splits["gate"], splits["test"]
     base = {"tp": gate_m["micro_f1"][1], "fp": gate_m["precision"][2] - gate_m["precision"][1],
             "fn": gate_m["recall"][2] - gate_m["recall"][1]}
@@ -78,26 +83,26 @@ def build():
 
     facts = {
         "judged": judged + pilots, "approved": len(run["accepted"]), "pilot_patches": pilots,
-        "recorded": len(all_patches), "recorded_judged": judged, "unscored": len(all_patches) - judged,
+        "recorded_judged": judged, "unscored": len(all_patches) - judged,
         "nov_recorded": sum(p["run"] == "nov" for p in all_patches),
         "dec_scored": sum(p["run"] == "dec" and p["f1"] is not None for p in all_patches),
         "ads": len(ads), "train_ads": len(train), "gate_ads": len(again[0]),
-        "clean_ads": sum(not a["labels"] for a in ads.values()),
         "rounds": run["rounds"], "candidates": run["candidates"], "examples": repair.MAX_EXAMPLES,
         "r1_hit": recall["R1"][0], "r1_all": recall["R1"][1],
-        "gate_f1_nov": f3(gate_m["micro_f1"][0]), "train_f1_nov": f3(splits["train"]["micro_f1"][0]),
+        "gate_f1_nov": f3(gate_m["micro_f1"][0]),
         "test_f1": f3(test_m["micro_f1"][0]), "test_acc": f"{test_m['case_accuracy'][1]} of {test_m['case_accuracy'][2]}",
         "base_tp": base["tp"], "base_fp": base["fp"], "base_labels": base["tp"] + base["fn"],
         "again_1": f3(f1[0]), "again_2": f3(f1[1]), "again_gap": f3(abs(f1[1] - f1[0])),
         "again_right_1": sum(twice[0]), "again_right_2": sum(twice[1]),
         "again_flips": sum(a != b for a, b in zip(*twice)),
         "min_f1": f3(gate.MIN_F1_GAIN), "min_tp": gate.MIN_TP_GAIN,
-        "crit_pass": sum(s == "PASS" for _, s in criteria), "crit_fail": sum(s == "FAIL" for _, s in criteria),
+        "run_calls": noted(r"run plus test scoring \| ~(\d+)"), "per_day": noted(r"limit-requests=(\d+)"),
+        "one_ad": noted(r"one case moves a metric by about ([\d.]+\d)", read(ROOT, "README.md")),
+        "crit_pass": sum(s == "PASS" for _, s in criteria),
         "crit_all": len(criteria), "sha": run["dataset_sha256"][:8],
     }
     return {"facts": {k: str(v) for k, v in facts.items()}, "patches": all_patches, "reviews": reviews,
-            "recall": recall, "twice": twice, "flips": [r["case_id"] for r, a, b in zip(again[0], *twice) if a != b],
-            "base": base, "gate": {"f1": gate.MIN_F1_GAIN, "tp": gate.MIN_TP_GAIN},
+            "recall": recall, "twice": twice, "base": base, "gate": {"f1": gate.MIN_F1_GAIN, "tp": gate.MIN_TP_GAIN},
             "criteria": criteria, "sections": ev.load_prompt(os.path.join(ROOT, "prompts", "v000.json"))["sections"]}
 
 

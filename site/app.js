@@ -3,7 +3,7 @@ const D = window.MENDER, $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e };
 const signed = (n, d = 3) => (n < 0 ? '−' : '+') + Math.abs(n).toFixed(d);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-const G = window.gsap && window.ScrollTrigger ? window.gsap : null;
+let G = null; // GSAP, once it has loaded. Everything below works without it.
 const moving = () => G && !still.matches;
 const narrow = matchMedia('(max-width: 900px)');
 
@@ -19,9 +19,9 @@ function why(p) {
   if (p.reason === 'precheck_failed') return /copies/.test(p.detail) ? 'It copied six words in a row from an ad in the dataset.' : 'It made the prompt too long. Growth is capped at 25%.';
   if (p.reason === 'no_f1_gain') {
     if (p.f1 < 0) return p.tp > 0 ? 'It found more violations but raised so many false alarms that F1 fell.' : 'It raised false alarms without finding more violations, so F1 fell.';
-    return p.f1 === 0 ? 'It changed nothing on the ads it was graded on.' : 'It helped a little, but by less than the gate asks for.';
+    return p.f1 === 0 ? 'Its totals on the gate ads did not move.' : p.f1 < D.gate.f1 ? 'It helped a little, but by less than the gate asks for.' : 'F1 rose enough, but it found too few more violations.';
   }
-  return { parse_failures: 'It scored better, but the reviewer gave more replies that could not be read.', rule_recall_drop: 'It scored better, but one rule was caught less often than before.', case_regression: 'It scored better, but broke an ad that the old prompt got right.', unstable_on_rerun: 'Its gain disappeared when it was run again.' }[p.reason];
+  return { parse_failures: 'It scored better on the gate ads, but the reviewer gave more replies that could not be read.', rule_recall_drop: 'It scored better on the gate ads, but one rule was caught less often than before.', case_regression: 'It scored better on the gate ads, but broke an ad that the old prompt got right.', unstable_on_rerun: 'Its gain disappeared when it was run again.' }[p.reason];
 }
 
 /* The reviewer's reading of one training ad */
@@ -31,14 +31,14 @@ function why(p) {
     const r = D.reviews[at], n = r.text.length, kind = Array(n).fill('');
     const paint = (q, k) => { if (!q) return; const i = r.text.indexOf(q); if (i >= 0) for (let c = i; c < i + q.length; c++) kind[c] = k };
     r.labels.filter(l => r.missed.includes(l.rule)).forEach(l => l.quotes.forEach(q => paint(q, 'missed')));
-    r.preds.forEach(p => paint(p.quote, r.hit.includes(p.rule) ? 'hit' : 'extra'));
+    for (const good of [false, true]) r.preds.filter(p => r.hit.includes(p.rule) === good).forEach(p => paint(p.quote, good ? 'hit' : 'extra')); // caught wins where two quotes overlap
     const box = $('ad'); box.textContent = '';
     for (let i = 0; i < n;) { let j = i; while (j < n && kind[j] === kind[i]) j++; const t = r.text.slice(i, j); box.append(kind[i] ? el('mark', kind[i], t) : t); i = j }
     $('where').textContent = `Ad ${at + 1} of ${D.reviews.length}`;
     const bad = r.missed.length + r.extra.length;
     $('score').textContent = !bad ? (r.hit.length ? 'Fully right' : 'Fully right: this ad is clean') : [r.hit.length && `${r.hit.length} caught`, r.missed.length && `${r.missed.length} missed`, r.extra.length && `${r.extra.length} false alarm${r.extra.length > 1 ? 's' : ''}`].filter(Boolean).join(', ');
     const ul = $('found'); ul.textContent = '';
-    const add = (rule, word, cls) => { const li = el('li'), h = el('b'); h.append(el('mark', cls, word), ' ' + RULE[rule]); li.append(h); ul.append(li); return li };
+    const add = (rule, word, cls) => { const li = el('li'), h = el('b'); h.append(el('mark', cls, word), ' ' + RULE[rule]); li.append(h); const q = r.preds.find(p => p.rule === rule)?.quote; if (q && cls !== 'missed') li.append(el('q', '', q)); ul.append(li); return li };
     r.hit.forEach(x => add(x, 'Caught', 'hit'));
     r.missed.forEach(x => add(x, 'Missed', 'missed').append(el('span', '', x === 'R1' ? 'The marked words call for a notice that the ad leaves out.' : 'The marked words break this rule.')));
     r.extra.forEach(x => add(x, 'False alarm', 'extra').append(el('span', '', r.missed.includes(x) ? 'The rule is right but the quote is not the part that breaks it.' : 'This ad does not break the rule.')));
@@ -63,7 +63,7 @@ document.querySelectorAll('#twice .row').forEach((row, n) => {
 /* Patch book */
 {
   const list = $('list'), open = $('open'), SPAN = .15; let run = '', chosen = null;
-  const place = () => { if (narrow.matches) chosen.after(open); else if (open.parentNode === list) list.after(open) };
+  const place = () => { const was = chosen.getBoundingClientRect().top; if (narrow.matches) chosen.after(open); else if (open.parentNode === list) list.after(open); const moved = chosen.getBoundingClientRect().top - was; if (moved) scrollBy({ top: moved, behavior: 'instant' }) };
   const pick = (p, btn) => {
     chosen?.setAttribute('aria-expanded', 'false'); chosen = btn; btn.setAttribute('aria-expanded', 'true');
     open.textContent = '';
@@ -90,7 +90,7 @@ document.querySelectorAll('#twice .row').forEach((row, n) => {
       i.style.width = w + '%'; if (p.f1 < 0) { i.style.right = '50%'; u.style.left = 'calc(60% + 8px)' } else { i.style.left = '50%'; u.style.right = 'calc(50% + 8px)' }
       bar.append(i, u); b.append(bar);
     }
-    b.onclick = () => pick(p, b); list.append(b); if (p.id === 'nov-1-1') pick(p, b);
+    b.append(el('span', 'hide', why(p))); b.onclick = () => pick(p, b); list.append(b); if (p.id === 'nov-1-1') pick(p, b);
   });
   narrow.addEventListener('change', place);
 }
@@ -104,8 +104,8 @@ window.menderG1 = G1;
   const draw = () => {
     const r = G1(+tp.value, +fp.value); $('tpv').textContent = tp.value; $('fpv').textContent = fp.value;
     $('f1').textContent = r.now.toFixed(3); $('df1').textContent = `${signed(r.gain)} against the prompt`;
-    const v = $('verdict'), pass = r.f1ok && r.tpok; v.textContent = '';
-    v.append(el('b', '', pass ? 'Passes the first check' : 'Refused'), pass ? 'It would still have to keep replies readable, make no rule worse, break no ad the old prompt got right, and pass again on a rerun.' : !r.f1ok ? `F1 has to rise by at least ${D.gate.f1.toFixed(3)}.${r.tpok ? '' : ` It also needs ${D.gate.tp} more violations found.`}` : `F1 rises enough, but the patch needs at least ${D.gate.tp} more violations found. Fewer false alarms are not enough.`);
+    const v = $('verdict'), pass = r.f1ok && r.tpok, head = pass ? 'Passes this check' : 'Refused', body = pass ? 'It would still have to keep replies readable, make no rule worse, break no ad the old prompt got right, and pass again on a rerun.' : !r.f1ok ? `F1 has to rise by at least ${D.gate.f1.toFixed(3)}.${r.tpok ? '' : ` It also needs ${D.gate.tp} more violations found.`}` : `F1 rises enough, but the patch needs at least ${D.gate.tp} more violations found. Fewer false alarms are not enough.`;
+    if (v.textContent !== head + body) v.replaceChildren(el('b', '', head), body); // stay quiet while the answer is the same
     [...box.children].forEach(b => b.setAttribute('aria-pressed', b.dataset.tp === tp.value && b.dataset.fp === fp.value));
   };
   ['nov-1-1', 'nov-1-3', 'nov-2-3', 'nov-3-3'].forEach(id => {
@@ -119,7 +119,7 @@ window.menderG1 = G1;
 
 /* Criteria: wording here, outcomes from the run */
 {
-  const TEXT = { S1: 'A patch is accepted', S1a: 'It improves the training ads', S1b: 'It clears the gate\'s first check', S1c: 'It breaks no rule and no ad', S2: 'A refused patch has a logged reason', S3: 'Test F1 rises by 0.050 or more', S4: 'Test accuracy rises by 0.050 or more', S5: 'No rule is caught less often on test', S6: 'Broken replies do not rise and stay under 5%', S7: 'The gate refuses 3 deliberately bad patches', S8: 'A replay from the cache gives the same score', S9: 'A person agrees with at least 14 of 15 labels', S10: 'The dataset resists a keyword shortcut', S11: 'The full run finishes on the free tier', S12: 'Clean and adversarial ads do no worse' };
+  const TEXT = { S1: 'A patch is accepted', S1a: 'It improves the training ads', S1b: 'It clears the gate\'s scoring check', S1c: 'It breaks no rule and no ad', S2: 'A refused patch has a logged reason', S3: 'Test F1 rises by 0.050 or more, with more ads improved than worsened', S4: 'Test accuracy rises by 0.050 or more', S5: 'No rule is caught less often on test', S6: 'Broken replies do not rise and stay at 5% or less', S7: 'The gate refuses 3 deliberately bad patches', S8: 'A replay from the cache gives the same score', S9: 'A person finds at least 14 of 15 sampled ads labelled correctly', S10: 'The dataset has the planned shape and resists a keyword shortcut', S11: 'The full run finishes on the free tier', S12: 'Clean and adversarial ads do no worse' };
   [['FAIL', 'Not met', 'bad'], ['PASS', 'Met', '']].forEach(([s, name, cls]) => {
     const d = el('div'), ul = el('ul'); d.append(el('h3', cls, name), ul);
     D.criteria.filter(c => c[1] === s).forEach(([id]) => { const li = el('li'); li.append(el('b', '', id), el('span', '', TEXT[id])); ul.append(li) }); $('crit').append(d);
@@ -132,11 +132,13 @@ $('copy').onclick = async () => {
   catch { getSelection().selectAllChildren($('cmd')); t.textContent = 'Selected' }
   setTimeout(() => t.textContent = 'Copy', 1800);
 };
+document.querySelector('.menu').addEventListener('keydown', e => { if (e.key === 'Escape') { e.currentTarget.open = false; e.currentTarget.firstElementChild.focus() } });
 document.querySelectorAll('.menu a').forEach(a => a.addEventListener('click', () => a.closest('details').open = false));
 
 /* Hero: where the hole is on screen, and offering it a patch */
 const hero = $('top'), patch = $('patch'), tag = $('tag'), pic = hero.querySelector('img');
-let H = { x: 0, y: 0, r: 100 }, dock = { x: 0, y: 0 }, pos = { x: 0, y: 0, a: 0 }, busy = false, turn = 0;
+const pos = { x: 0, y: 0, a: 0 }; // one object for good, because tweens hold on to it
+let H = { x: 0, y: 0, r: 100 }, dock = { x: 0, y: 0 }, busy = false, turn = 0;
 const put = () => { patch.style.transform = `translate(${pos.x}px,${pos.y}px) rotate(${pos.a}deg)` };
 const queue = D.patches.filter(p => p.reason);
 function measure() {
@@ -145,14 +147,14 @@ function measure() {
   const size = H.r * (tall ? 1.5 : 1.75); patch.style.width = size + 'px';
   dock = tall ? { x: w - size * .8, y: H.y - H.r * 1.35 } : { x: Math.min(w - size * 1.02, H.x + H.r * .75), y: Math.max(76, H.y - H.r * 1.75) };
   tag.style.left = Math.min(H.x, w - 168) + 'px'; tag.style.top = Math.min(H.y + H.r * (tall ? .92 : 1.12), h - tag.offsetHeight - 14) + 'px';
-  if (!busy) { pos = { ...dock, a: 8 }; put() }
+  if (!busy) { Object.assign(pos, dock, { a: 8 }); put() }
 }
 const say = p => { tag.textContent = ''; tag.append(el('b', '', `Refused: ${title(p).toLowerCase()}`), el('span', '', why(p))) };
 const load = () => { patch.src = `img/${queue[turn % queue.length].id}.webp` };
 function offer() {
-  if (busy) return; busy = true; $('offer').disabled = true;
+  if (busy) return; busy = true; G?.killTweensOf(pos); $('offer').setAttribute('aria-disabled', 'true');
   const p = queue[turn++ % queue.length], half = patch.offsetWidth / 2;
-  const done = () => { load(); pos = { ...dock, a: 8 }; put(); busy = false; $('offer').disabled = false; $('offer').textContent = 'Offer the next one' };
+  const done = () => { load(); Object.assign(pos, dock, { a: 8 }); put(); busy = false; $('offer').removeAttribute('aria-disabled'); $('offer').textContent = 'Offer the next one' };
   if (!moving()) { say(p); done(); return }
   G.timeline({ onUpdate: put })
     .to(pos, { x: H.x - half, y: H.y - half, a: -3, duration: .55, ease: 'power3.inOut' })
@@ -166,12 +168,12 @@ function offer() {
 $('offer').onclick = offer;
 {
   let grab = null;
-  patch.addEventListener('pointerdown', e => { if (busy || e.button) return; grab = { x: e.clientX - pos.x, y: e.clientY - pos.y }; patch.setPointerCapture(e.pointerId); e.preventDefault() });
+  patch.addEventListener('pointerdown', e => { if (busy || e.button) return; G?.killTweensOf(pos); grab = { x: e.clientX - pos.x, y: e.clientY - pos.y }; patch.setPointerCapture(e.pointerId); e.preventDefault() });
   patch.addEventListener('pointermove', e => { if (!grab) return; pos.x = e.clientX - grab.x; pos.y = e.clientY - grab.y; pos.a = 3; put() });
   const drop = () => {
     if (!grab) return; grab = null; const half = patch.offsetWidth / 2;
     if (Math.hypot(pos.x + half - H.x, pos.y + half - H.y) < H.r * 1.1) offer();
-    else if (moving()) G.to(pos, { ...dock, a: 8, duration: .5, ease: 'back.out(1.4)', onUpdate: put }); else { pos = { ...dock, a: 8 }; put() }
+    else if (moving()) G.to(pos, { ...dock, a: 8, duration: .5, ease: 'back.out(1.4)', onUpdate: put }); else { Object.assign(pos, dock, { a: 8 }); put() }
   };
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => patch.addEventListener(t, drop)); addEventListener('blur', drop);
 }
@@ -216,12 +218,12 @@ document.querySelectorAll('[data-words]').forEach(h => {
   const t = h.textContent, show = el('span'); show.setAttribute('aria-hidden', 'true');
   t.split(' ').forEach((w, i) => show.append(i ? ' ' : '', el('span', 'w', w))); h.textContent = ''; h.append(el('span', 'hide', t), show);
 });
-if (G) {
+function animate(intro) {
   G.registerPlugin(ScrollTrigger); const mm = G.matchMedia();
   mm.add('(prefers-reduced-motion: no-preference)', () => {
     const lenis = window.Lenis ? new Lenis({ anchors: true }) : null, tick = t => lenis.raf(t * 1000);
     if (lenis) { lenis.on('scroll', ScrollTrigger.update); G.ticker.add(tick); G.ticker.lagSmoothing(0) }
-    G.timeline({ defaults: { ease: 'power3.out' } })
+    if (intro) G.timeline({ defaults: { ease: 'power3.out' } })
       .from('h1 .w', { yPercent: 38, rotation: 5, duration: .8, stagger: .07 })
       .from('.pitch p, .acts', { y: 18, duration: .6, stagger: .08 }, .25)
       .from(pos, { x: () => hero.clientWidth + 40, a: 50, duration: .9, ease: 'back.out(1.2)', onUpdate: put }, .3);
@@ -232,6 +234,14 @@ if (G) {
     const fresh = () => ScrollTrigger.refresh(); document.fonts?.ready.then(fresh); addEventListener('load', fresh);
     return () => { removeEventListener('load', fresh); if (lenis) { G.ticker.remove(tick); lenis.destroy() } };
   });
-  mm.add('(prefers-reduced-motion: no-preference) and (min-width: 901px)', () => light());
+}
+{
+  // The page is complete before these arrive. If they are slow, the intro is skipped so nothing jumps.
+  const add = src => new Promise((ok, no) => { const s = el('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.append(s) });
+  const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/', began = performance.now();
+  add(CDN + 'gsap.min.js').then(() => Promise.all([add(CDN + 'ScrollTrigger.min.js'), add('https://cdn.jsdelivr.net/npm/lenis@1.1.20/dist/lenis.min.js').catch(() => {})]))
+    .then(() => { G = window.gsap; animate(performance.now() - began < 1500) }).catch(() => {});
+  let off = null; const wide = matchMedia('(prefers-reduced-motion: no-preference) and (min-width: 901px)');
+  const lamp = () => { if (wide.matches) off = off || light(); else { off?.(); off = null } }; wide.addEventListener('change', lamp); lamp();
 }
 }

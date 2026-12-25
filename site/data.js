@@ -4,7 +4,6 @@ window.MENDER = {
   "judged": "37",
   "approved": "0",
   "pilot_patches": "24",
-  "recorded": "15",
   "recorded_judged": "13",
   "unscored": "2",
   "nov_recorded": "9",
@@ -12,14 +11,12 @@ window.MENDER = {
   "ads": "90",
   "train_ads": "36",
   "gate_ads": "27",
-  "clean_ads": "26",
   "rounds": "3",
   "candidates": "3",
   "examples": "5",
   "r1_hit": "1",
   "r1_all": "14",
   "gate_f1_nov": "0.667",
-  "train_f1_nov": "0.769",
   "test_f1": "0.809",
   "test_acc": "19 of 27",
   "base_tp": "16",
@@ -33,8 +30,10 @@ window.MENDER = {
   "again_flips": "3",
   "min_f1": "0.030",
   "min_tp": "2",
+  "run_calls": "400",
+  "per_day": "100",
+  "one_ad": "0.03",
   "crit_pass": "9",
-  "crit_fail": "6",
   "crit_all": "15",
   "sha": "c6cc2e21"
  },
@@ -1107,11 +1106,6 @@ window.MENDER = {
    false,
    true
   ]
- ],
- "flips": [
-  "ga04",
-  "ga25",
-  "ga26"
  ],
  "base": {
   "tp": 16,
