@@ -59,6 +59,8 @@ Gate (approve only if all hold)
 - Gate-set micro F1 up by at least +0.03 and at least 2 more true-positive pairs.
 - No rule's recall drops.
 - No previously fully correct case (train and gate) becomes wrong.
+- The current prompt is scored 3 times first: gains count from the middle run, and only what
+  all 3 runs got right is protected.
 - Drops and regressions count only if 2 cache-bypassed re-queries confirm them.
 - Parse-failure rate does not rise.
 - A winner is re-run once with the cache bypassed and must pass again.

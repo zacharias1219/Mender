@@ -78,3 +78,9 @@ requests don't count toward it.
 
 The cache lives in the container, so a multi-day run needs one that stays up, or a paid tier.
 At about 570 tokens per call, a typical run is about 230K tokens.
+
+## Update (2026-12-25)
+
+Richard chose to score the current prompt 3 times before judging patches (EVAL_SPEC section 6). That
+adds 126 calls for v000 and 126 for each approved patch. A typical 3 x 3 run is now about 530 calls
+plus 126 per approval: 5 to 6 days at 100 per day, or more with approvals. All three scorings are cached and resume.

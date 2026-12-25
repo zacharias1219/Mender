@@ -23,6 +23,7 @@ import report
 
 ROUNDS = 3        # LIMITS.md: Richard's one-proof budget (spec default 8)
 CANDIDATES = 3    # LIMITS.md: spec default; raised from 2 after 4 pilots, before the full run
+SCORINGS = 3      # times the current prompt is scored before patches are judged (odd, so one run is the middle)
 MAX_RERUNS = 3    # stability reruns tried per round, best passer first
 STOP_AFTER = 3    # consecutive all-rejected rounds
 LEDGER = os.path.join(gd.DATA, "test_ledger.json")
@@ -139,7 +140,7 @@ class Run:
         os.makedirs(os.path.join(self.dir, "prompts"))
         shutil.copy(gd.DATASET, self.dir)
         self.rerun_cache = os.path.join(self.dir, "rerun_cache")  # bypass reruns never touch the main cache
-        self.state = {"run": ts, "dataset_sha256": digest, "rounds": ROUNDS, "candidates": CANDIDATES,
+        self.state = {"run": ts, "dataset_sha256": digest, "rounds": ROUNDS, "candidates": CANDIDATES, "scorings": SCORINGS,
                       "skip_test": skip_test, "reuse_test": False, "history": [], "accepted": [],
                       "stop_reason": None, "api_failures": 0, "completed": False}
         self.exhausted = 0
@@ -187,6 +188,16 @@ class Run:
         return [self.guarded(ev.review_case, prompt, c, *where) for c in cases]
 
 
+    def score(self, prompt, split):
+        """The current prompt scored SCORINGS times: {prompt, train and gate (the middle run by F1), steady (what
+        every run got right)}. Each scoring has its own cache folder, so an aborted run resumes them too."""
+        folders = [()] + [(os.path.join(gc.DEFAULT_CACHE, f"scoring{i}"),) for i in range(2, SCORINGS + 1)]
+        runs = {s: [[self.guarded(ev.review_case, prompt, c, *folder) for c in split[s]] for folder in folders]
+                for s in ("train", "gate")}
+        middle = {s: sorted(runs[s], key=f1)[SCORINGS // 2] for s in runs}
+        return {"prompt": prompt, **middle, "steady": gate.always(runs["train"]) + gate.always(runs["gate"])}
+
+
 def f1(results):
     return ev.micro(results)["micro_f1"]
 
@@ -197,7 +208,7 @@ def summary(results, cases):
 
 def judge(R, cur, cand, split, rec):
     """Test one candidate, cheapest check first (ARCHITECTURE section 4). Fills rec with the deltas and
-    the reason code. cur and cand are {prompt, train, gate}, where train and gate are result lists.
+    the reason code. cur is from Run.score; cand is {prompt}, and gains train and gate result lists.
 
     Train comes first: a patch that does not help on the ads its author saw will not help on hidden
     ones, and its train mistakes can be shown to the repair agent, which gate mistakes never can."""
@@ -222,7 +233,7 @@ def judge(R, cur, cand, split, rec):
     rec["reason"] = gate.gate_check(cur["gate"], cand["gate"])
     if rec["reason"]:
         return
-    before, after = cur["train"] + cur["gate"], cand["train"] + cand["gate"]
+    before, after = cur["steady"], cand["train"] + cand["gate"]
     cases = split["train"] + split["gate"]
     lost = gate.losses(before, after)
     reruns = {c["id"]: R.review(cand["prompt"], [c, c], fresh=True) for c in cases if c["id"] in lost}
@@ -271,6 +282,7 @@ def verdict_line(rec, version):
 
 
 def cmd_run(a):
+    started = time.monotonic()
     digest = check_dataset()
     cases = gd.read_jsonl(gd.DATASET)
     split = {s: [c for c in cases if c["split"] == s] for s in gd.SPLITS}
@@ -282,7 +294,7 @@ def cmd_run(a):
     R = Run(digest, a.skip_test)
     st = R.state
     R.save_prompt(base)
-    cur = {"prompt": base, "train": R.review(base, split["train"]), "gate": R.review(base, split["gate"])}
+    cur = R.score(base, split)
     st["baseline"] = {s: summary(cur[s], split[s]) for s in ("train", "gate")}
     snapshot(R, 0, cur, split)
     print(f"run {st['run']}  dataset {digest[:12]}  v000 gate F1 {f1(cur['gate']):.3f} train F1 {f1(cur['train']):.3f}")
@@ -322,18 +334,19 @@ def cmd_run(a):
                                    "old": cur["prompt"]["sections"][rec["section"]], "new": rec["new_text"],
                                    "requeried": len(rec["confirm_votes"]),
                                    **{k: rec[k] for k in ("gate_f1_delta", "gate_tp_delta", "train_f1_delta")}})
-            cur = cand
-            R.save_prompt(cur["prompt"])
+            R.save_prompt(cand["prompt"])
+            cur = R.score(cand["prompt"], split)  # its first score was picked for being high, so score it afresh too
         snapshot(R, rnd, cur, split)
         if streak >= STOP_AFTER:
             break
     st["stop_reason"] = "no_progress" if streak >= STOP_AFTER else "max_rounds"
     calls = gc.network_calls  # S8: the final prompt re-scored from cache must match exactly with 0 calls
-    replay = R.review(cur["prompt"], split["gate"])
+    replay = R.score(cur["prompt"], split)["gate"]
     st["reproducibility"] = {"gate_f1_delta": f1(replay) - f1(cur["gate"]), "network_calls": gc.network_calls - calls}
     known = not a.reuse_test and prompt_hash(cur["prompt"]) in read_ledger().get(digest, {})
     if not a.skip_test and not known:
         st["test"] = score_test(R, digest, base, cur["prompt"], split["test"])
+    st["cost"] = {"network_calls": gc.network_calls, "minutes": (time.monotonic() - started) / 60}
     st["completed"] = True
     R.save()
     report.write(R.dir)

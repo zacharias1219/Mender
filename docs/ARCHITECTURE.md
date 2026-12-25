@@ -64,7 +64,8 @@ If this module is removed, the rest is an ordinary prompt-tuning loop.
 
 ## 4. Data flow per round
 
-1. Load the current prompt and its cached baseline results (train, gate).
+1. Score the current prompt 3 times on train and gate, or read those scorings from cache. F1 is
+   compared with the middle run; losses are judged against what all 3 runs got right.
 2. Cluster train failures by rule and error kind (missed or false alarm). Take the largest
    cluster (all of them when tied), up to 12 examples, plus up to 4 clean ads judged correctly.
 3. Repair agent receives prompt, examples, train metrics, and past rejections with codes and
@@ -113,9 +114,11 @@ selfrepair/
   docs/                         the four Markdown documents and final results
   prompts/v000.json             baseline written by hand, reviewed before any run
   demo.py                       the loop with scripted model replies, no key needed
+  power.py                      simulates how often the gate judges known patches correctly
   .github/workflows/checks.yml  the offline checks, on every pull request
   .gitignore                    runs/, cache/, and any env file
-  cache/                        Groq responses, shared by all runs so that they can resume
+  cache/                        Groq responses, shared by all runs so that they can resume;
+                                scoring2/ and scoring3/ hold the extra baseline scorings
   runs/<timestamp>/
     run.json                    state, saved after every step
     dataset.jsonl               the frozen dataset this run used
@@ -141,9 +144,10 @@ selfrepair/
 ## 8. Call budget (to verify against Groq free-tier limits)
 
 - Data generation: about 90 calls to 120b, plus retries.
-- Per candidate, worst case: 27 gate + 36 train = 63 reviewer calls. Baseline is cached.
+- Per candidate, worst case: 27 gate + 36 train = 63 reviewer calls.
+- Baseline: 3 x 63 = 189 calls, cached. Each approved prompt adds 126.
 - Confirmation re-queries add 2 calls per lost case, usually under 20 per candidate.
 - Per round, worst case: 3 x 83, up to three 27-call reruns, about 330 calls to 20b. The repair
   agent adds 3 to 18 calls to 120b (3 drafts, up to 6 corrections, up to 9 rehearsals).
-- A full 8-round worst case is about 2,700 calls. Short-circuiting and the cache bring
+- A full 8-round worst case is about 3,900 calls. Short-circuiting and the cache bring
   the typical run well below that. Rounds or candidates are the levers if limits bind.

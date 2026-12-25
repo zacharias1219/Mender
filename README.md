@@ -40,6 +40,7 @@ prompts/vNNN -> reviewer (gpt-oss-20b) -> eval (deterministic matching) -> per-c
 - **Gate** (`gate.py`, pure code): G1 gate micro F1 +0.03 and +2 TP pairs; G4 parse
   failures do not rise; G2 no rule recall drop and G3 no previously correct case broken,
   pooled over train and gate, with every loss confirmed by 2 cache-bypassed re-queries;
+  the current prompt is scored 3 times, and only what every run got right is protected;
   G5 the winner passes again on a cache-bypassed rerun.
 - **Test split**: scored once per prompt, after the loop. `data/test_ledger.json` refuses
   repeats unless `--reuse-test` is passed, which stamps the report.
@@ -72,7 +73,7 @@ python -m unittest discover tests
 ### With a Groq key
 
 At the account's 100 requests a day (December 2026), `eval --split train` uses 36 requests, and a
-full `run` needs about 400, so about 4 days ([LIMITS.md](LIMITS.md)). Finished calls are cached:
+full `run` needs about 530, so 5 to 6 days ([LIMITS.md](LIMITS.md)). Finished calls are cached:
 after a quota stop, the same command resumes, and repeats only the cache-bypassed reruns.
 
 Live commands need `GROQ_API_KEY` in your shell. In a Claude Code cloud session the key is
@@ -112,6 +113,7 @@ calls. Use `--skip-test` for a pilot, or `--reuse-test` for a full run with a st
 | `evaluate.py` | How one reply is scored, and every metric |
 | `run.py`, `cmd_run` and `judge` | One round, from proposal to verdict |
 | `demo.py` | What each rejection code looks like, in one short script |
+| `power.py` | How often the gate judges a patch of known effect correctly |
 
 To try another reviewer task, replace `data/dataset.jsonl` and its hash, `prompts/v000.json`, and
 the rule list in `evaluate.py`. The rule wording in `repair.py` and the constraints in `gen_data.py`
@@ -179,6 +181,26 @@ Two gate runs minutes apart differ by 0.029, and 3 of 27 ads changed outcome. Th
 the size of the gate's +0.03 threshold. The larger gap to November may also include changes
 on Groq's side. So a small F1 gain on 27 ads is weak evidence alone. The +2 detections rule,
 the confirmed no-regression checks, and the stability rerun carry most of the weight.
+
+### Would the gate approve a good patch?
+
+Not reliably. `python power.py` simulates patches whose true effect is known, adds the noise measured
+above, and sends them through the real gate (2,000 trials each, no key needed). Two scorings can't
+show whether every ad wobbles a little or a few wobble a lot, so each figure is a range:
+
+| Simulated patch | Should pass | Current prompt scored once (before) | Scored 3 times (now) |
+|---|---|---|---|
+| Changes nothing | no | 0.000 to 0.004 | 0.001 to 0.004 |
+| Fixes R1 but always breaks one ad | no | 0.000 | 0.000 |
+| Fixes every second missed R1 case | yes | 0.072 to 0.234 | 0.282 to 0.383 |
+| Fixes all of R1 | yes | 0.097 to 0.658 | 0.522 to 0.768 |
+
+With one scoring, an ad the current prompt got right by luck counted as a case the patch must not
+break. Since 2026-12-25 the current prompt is scored three times: F1 is compared with the middle run,
+and only what all three runs got right is protected. No threshold changed, but the gate does approve
+more good patches, so results from before and after are not directly comparable. The rule was
+chosen before any patch from the rebuilt repair agent had a gate score. The noise model rests on 3
+changed ads out of 27, so read these as rough sizes, not predictions.
 
 ## Limits
 
