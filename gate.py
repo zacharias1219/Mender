@@ -6,6 +6,8 @@ A candidate is admitted only if, checked cheapest first:
   G2 no rule's recall drops, pooled train + gate, after confirmation      else rule_recall_drop
   G3 no fully correct case (train + gate) becomes wrong, after confirmation else case_regression
   G5 the winner passes G1 and G4 again on a cache-bypassed gate rerun     else unstable_on_rerun
+The current prompt is scored several times: G1, G4 and G5 compare with its middle run by F1, and G2 and
+G3 with what every run got right (always()).
 Results are evaluate.review_case dicts: case_id, parsed, tp_rules, fp, fn, ...
 """
 import evaluate as ev
@@ -25,6 +27,20 @@ def gate_check(prev_gate, cand_gate):
     if sum(not r["parsed"] for r in cand_gate) > sum(not r["parsed"] for r in prev_gate):
         return "parse_failures"
     return None
+
+
+def always(runs):
+    """What several scorings of one prompt agree on: a pair counts as found, and an ad as correct, only if
+    every run got it right. G2 and G3 protect this, so an ad that was right once by luck cannot block a patch."""
+    out = []
+    for rs in zip(*runs):
+        labeled = rs[0]["tp_rules"] + rs[0]["fn_rules"]
+        tp = [r for r in labeled if all(r in x["tp_rules"] for x in rs)]
+        fp = sorted({r for x in rs for r in x["fp_rules"]})
+        fn = [r for r in labeled if r not in tp]
+        out.append({"case_id": rs[0]["case_id"], "parsed": all(x["parsed"] for x in rs), "tp_rules": tp,
+                    "fp_rules": fp, "fn_rules": fn, "tp": len(tp), "fp": len(fp), "fn": len(fn)})
+    return out
 
 
 def losses(prev, cand):

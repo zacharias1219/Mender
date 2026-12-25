@@ -159,6 +159,12 @@ def markdown(st, cands, rows):
           "![report](report.svg)", "", "## Success criteria (PRD section 6)", "", "| # | Criterion | Result | Measured |",
           "|---|---|---|---|"]
     L += [f"| {i} | {n} | {'PASS' if ok else 'FAIL'} | {m} |" for i, n, ok, m in rows]
+    if "scorings" in st:
+        L += ["", f"Each current prompt was scored {st['scorings']} times on train and gate. The figures below are its middle run by F1."]
+    if "cost" in st:
+        per_call = st["baseline"]["train"]["tokens_per_call"][0]
+        L += ["", f"Cost of this command: {st['cost']['network_calls']} network calls in {st['cost']['minutes']:.1f} minutes. "
+              f"The baseline used {per_call:.0f} reviewer tokens per ad. Replies answered from cache are not counted."]
     t = st.get("test")
     splits = [("Test (held out, scored once per prompt)", "test")]
     if "final" in st:  # absent when the run aborted before its baseline was scored
