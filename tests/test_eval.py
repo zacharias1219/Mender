@@ -1,7 +1,9 @@
 """Offline tests for the matching rule and metrics, with hand-computed fixtures. No key needed."""
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import evaluate as ev  # noqa: E402
@@ -34,6 +36,12 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(r["status"], {"R6": "hallucinated"})
         self.assertEqual((r["tp"], r["fp"], r["fn"]), (0, 1, 2))
 
+    def test_a_letter_or_a_single_word_is_not_evidence(self):
+        for quote in ("a", "FDA", "s", "approved"):
+            self.assertEqual(counts([{"rule": "R2", "quote": quote}]), (0, 1, 2), quote)
+        self.assertTrue(ev.overlaps("acyclovir", "acyclovir"))  # a one-word span needs its one word
+        self.assertFalse(ev.overlaps("a", "acyclovir"))
+
     def test_real_quote_wrong_rule(self):
         r = ev.score_case(CASE, [{"rule": "R5", "quote": "Only 2 slots left today"}])
         self.assertEqual(r["status"], {"R5": "wrong_rule"})
@@ -47,6 +55,11 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(counts([{"rule": "R2", "quote": "app is FDA approved"}]), (1, 0, 1))
         self.assertTrue(ev.overlaps("permanently reverse hair loss", "reverse hair loss in weeks"))
         self.assertFalse(ev.overlaps("hair loss", "reverse thinning in weeks"))
+
+    def test_overlap_threshold_is_exactly_half_of_the_shorter_quote(self):
+        # 2 of 4 words shared; the longer side has 9 words, so measuring against it would fail.
+        self.assertTrue(ev.overlaps("regrow thick hair fast", "thick lustrous hair in only two short easy weeks"))
+        self.assertFalse(ev.overlaps("regrow thick curls fast", "thick lustrous hair in only two short easy weeks"))
 
     def test_quote_must_be_verbatim(self):
         self.assertEqual(counts([{"rule": "R2", "quote": "FDA-approved"}]), (0, 1, 2))
@@ -91,6 +104,52 @@ class ParseAndPromptTest(unittest.TestCase):
         a = {"case_id": "a", "fn_rules": ["R1"], "fp_rules": ["R1"]}
         b = {"case_id": "b", "fn_rules": ["R1"], "fp_rules": ["R5"]}
         self.assertEqual(ev.clusters([a, b]), [(("R1", "missed"), ["a", "b"]), (("R5", "false_alarm"), ["b"])])
+
+    def test_cut_off_reply_is_a_parse_failure_even_if_its_json_is_valid(self):  # ARCHITECTURE section 7
+        prompt = {"sections": dict.fromkeys(ev.SECTIONS, "")}
+        with mock.patch.object(ev.gc, "chat", return_value={"content": '{"violations": []}', "finish_reason": "length"}):
+            self.assertFalse(ev.review_case(prompt, CLEAN)["parsed"])
+
+    def test_null_usage_in_a_reply_does_not_crash(self):
+        prompt = {"sections": dict.fromkeys(ev.SECTIONS, "")}
+        reply = {"content": '{"violations": []}', "finish_reason": "stop", "usage": None}
+        with mock.patch.object(ev.gc, "chat", return_value=reply):
+            self.assertEqual(ev.review_case(prompt, CLEAN)["tokens"], 0)
+
+    def test_malformed_prompt_file_is_named_in_one_error_type(self):
+        for text in ("{not json", "[]", "{}", '{"sections": {"role": "r"}}',
+                     '{"sections": {"role": 1, "rule_definitions": "", "decision_rules": "", "output_format": ""}}',
+                     '{"sections": {"role": "", "rule_definitions": "", "decision_rules": "", "output_format": ""}}'):
+            with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+                f.write(text)
+                f.flush()
+                with self.assertRaisesRegex(ValueError, os.path.basename(f.name)):
+                    ev.load_prompt(f.name)
+
+
+class MetricDenominatorTest(unittest.TestCase):
+    """Three ads, five predictions, one mistake of each kind, so every denominator is distinct."""
+
+    def setUp(self):
+        def ad(cid, flags, **labels):
+            return {"id": cid, "flags": flags, "text": "alpha beta gamma delta",
+                    "labels": [{"rule": r, "quotes": [q]} for r, q in labels.items()]}
+        cases = [ad("a", ["a1"], R1="alpha", R2="beta"), ad("b", ["a2"], R3="gamma"), ad("c", [], R4="delta")]
+        preds = [[("R1", "alpha"), ("R2", "delta"), ("R5", "made up")], [("R3", "gamma")], [("R4", "delta")]]
+        results = [{**ev.score_case(c, [{"rule": r, "quote": q} for r, q in ps]), "case_id": c["id"],
+                    "parsed": True, "tokens": 0} for c, ps in zip(cases, preds)]
+        self.m = ev.metrics(results, cases)
+
+    def test_quote_error_rates_are_per_prediction(self):
+        self.assertEqual(self.m["off_span_rate"][1:], (1, 5))
+        self.assertEqual(self.m["hallucinated_quote_rate"][1:], (1, 5))
+
+    def test_adversarial_recall_pools_pairs_over_both_kinds_of_adversarial_ad(self):
+        self.assertEqual(self.m["adversarial_recall"][1:], (2, 3))
+
+    def test_rule_recall_is_per_labeled_ad(self):
+        self.assertEqual(self.m["rule_recall[R1]"][1:], (1, 1))
+        self.assertEqual(self.m["rule_recall[R2]"][1:], (0, 1))
 
 
 if __name__ == "__main__":

@@ -73,7 +73,7 @@ If this module is removed, the rest is an ordinary prompt-tuning loop.
 4. It returns 3 structured patches: section, new text, rationale, target cluster. This is done
    3 times, independently. Any reply that fails the schema is a failed patch.
 5. Prechecks run (locked section, size cap, no 6-word run from a dataset ad, every rule still
-   defined, failing rule named). A failed patch goes back up to twice for correction, with its
+   defined, failing rule named, not already rejected against the same prompt). A failed patch goes back up to twice for correction, with its
    own text and the problem only. Then 120b applies each valid patch to the example ads
    (a rehearsal), and the 3 patches that sort them best become the round's candidates.
 6. For each candidate, evaluate the failing train ads, then the rest of train. It is rejected
@@ -112,11 +112,16 @@ selfrepair/
   LIMITS.md                     free-tier limits, recorded by hand
   docs/                         the four Markdown documents and final results
   prompts/v000.json             baseline written by hand, reviewed before any run
-  .gitignore                    runs/, cache, and any env file
+  demo.py                       the loop with scripted model replies, no key needed
+  .github/workflows/checks.yml  the offline checks, on every pull request
+  .gitignore                    runs/, cache/, and any env file
+  cache/                        Groq responses, shared by all runs so that they can resume
   runs/<timestamp>/
-    prompts/vNNN.json           accepted versions
+    run.json                    state, saved after every step
+    dataset.jsonl               the frozen dataset this run used
+    prompts/vNNN.json           v000 and every accepted version
     candidates.jsonl            every patch, rationale, verdict, reason code
-    cache/                      Groq responses
+    rerun_cache/                cache-bypassed reruns, kept apart from cache/
     REPORT.md  report.svg
   README.md
 ```
@@ -137,8 +142,8 @@ selfrepair/
 
 - Data generation: about 90 calls to 120b, plus retries.
 - Per candidate, worst case: 27 gate + 36 train = 63 reviewer calls. Baseline is cached.
-- Per round, worst case: 3 x 63, one 27-call rerun, about 220 calls to 20b. The
-  repair agent adds 3 to 18 calls to 120b (3 drafts, up to 6 corrections, up to 9 rehearsals).
 - Confirmation re-queries add 2 calls per lost case, usually under 20 per candidate.
-- A full 8-round worst case is about 1,750 calls. Short-circuiting and the cache bring
+- Per round, worst case: 3 x 83, up to three 27-call reruns, about 330 calls to 20b. The repair
+  agent adds 3 to 18 calls to 120b (3 drafts, up to 6 corrections, up to 9 rehearsals).
+- A full 8-round worst case is about 2,700 calls. Short-circuiting and the cache bring
   the typical run well below that. Rounds or candidates are the levers if limits bind.

@@ -70,7 +70,9 @@ are too easy to flag by keyword, so regenerate harder ones. Then the file is fro
 Unit: a (case, rule) pair. Predictions are deduplicated per pair. A prediction is a true
 positive if its rule is in the case labels, its quote is a verbatim substring of the ad,
 and the quote overlaps a labeled span (containment, or at least half of the shorter
-span's tokens shared). Otherwise it is a false positive. A labeled pair with no true
+span's tokens shared). The quote must also share at least 2 whole words with that span, or
+every word of a one-word span, so a stray word is not evidence. The keyword audit in section 3
+is exempt, since its phrases are single words. Otherwise it is a false positive. A labeled pair with no true
 positive is a false negative. A correct rule with a made-up or off-span quote therefore
 counts as both. This stops a reviewer earning credit with any real phrase from the ad.
 

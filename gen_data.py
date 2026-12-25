@@ -335,7 +335,7 @@ def validate(cases):
            if sum(r in rules_of(c) for c in by[s]) < FLOOR[s]]
     out.append(("C1", not low, "below floor: " + ", ".join(low) if low else "rule floors met"))
     bad = [s for s in held if sum(not c["labels"] for c in by[s]) < 2 or not any(
-        "near_miss" in c["flags"] and not c["labels"] and all(has(c["text"], x) for x in N1_PHRASES)
+        "near_miss" in c["flags"] and not c["labels"] and not check_case(c, True)
         for c in by[s])]
     out.append(("C2", not bad, f"no N1 or < 2 clean in {bad}" if bad else "N1 present in gate and test"))
     bad = []
@@ -401,10 +401,11 @@ def keyword_preds(text):
 
 
 def keyword_baseline(cases):
-    """Micro F1 of the keyword baseline per split (shortcut audit, S10)."""
+    """Micro F1 of the keyword baseline per split (shortcut audit, S10). Its one-word quotes still count,
+    so the audit stays as strict as when the dataset was frozen."""
     out = {}
     for s in SPLITS:
-        res = [evaluate.score_case(c, keyword_preds(c["text"])) for c in cases if c["split"] == s]
+        res = [evaluate.score_case(c, keyword_preds(c["text"]), min_shared=0) for c in cases if c["split"] == s]
         out[s] = evaluate.micro(res)
     return out
 

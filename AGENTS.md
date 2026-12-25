@@ -68,16 +68,22 @@ wins. Fix this file in the same change.
 | Metrics | 3 decimals, with counts beside them |
 
 Quote matching: the quote is a verbatim substring of the ad AND overlaps a labeled span
-(containment, or at least half of the shorter span's tokens shared). A correct rule with
-a bad quote counts as 1 FP plus 1 FN.
+(containment, or at least half of the shorter span's tokens shared) AND shares at least 2 whole
+words with it (every word of a one-word span; Richard, 2026-12-25). The keyword audit is exempt
+from the word minimum. A correct rule with a bad quote counts as 1 FP plus 1 FN.
 
 ## Layout (repo root = `selfrepair/` in ARCHITECTURE §6)
 
-`groq_client.py gen_data.py evaluate.py repair.py gate.py run.py report.py` sit at the
-root. Then: `prompts/v000.json` (sections `role`, `rule_definitions`, `decision_rules`,
+`groq_client.py gen_data.py evaluate.py repair.py gate.py run.py report.py demo.py` sit at the
+root. `demo.py` scripts both models for a keyless run and stamps its output SIMULATED. Then: `prompts/v000.json` (sections `role`, `rule_definitions`, `decision_rules`,
 and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 `spotcheck.md`), `tests/` (offline, no key), `LIMITS.md`, `docs/`, `runs/<timestamp>/`
 (gitignored).
+
+`site/` is the results site (static, published as an artifact). `site/build_data.py` writes
+`site/data.js` from the records, `tests/test_site.py` checks that the page still matches them,
+and `site/art/weave.html` renders the images in `site/img/`. GSAP and Lenis load from a CDN in
+the page only; the harness stays standard library.
 
 ## Environment facts (learned in this cloud container)
 
@@ -129,9 +135,6 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 - **Noise**: v000 re-scored fresh gave gate F1 0.744, then 0.773 minutes later (0.667 in
   November). Read any single F1 difference under about 0.05 as noise.
 
-Known deviations from ARCHITECTURE §6: the response cache is `cache/` at the repo root, shared
-by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
-
 ## Git
 
 - Repo `zacharias1219/Mender`. Cloud sessions develop on their assigned `claude/...`
@@ -146,7 +149,10 @@ by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
 | 2026-11-08 | 4 | Full run 20261108T152027Z: S1, S1a-c, S3, S4 FAIL, the rest PASS. 33 patches, 0 approved. Evidence in docs/results/ |
 | 2026-11-08 | 5 | README and PR 1 merged into main |
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
-| 2026-12-25 | repair | Rebuilt the repair step on train data only (all failures shown, 3 drafts, rehearsal, train before gate). One drafted patch, scored live on 10 ads v000 gets wrong in train, got 8 right. No gate score yet |
+| 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, a C2 check that the held-out near-miss ad carries its notices, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
+| 2026-12-25 | site | Results site added in `site/`, built from recorded runs with no Groq calls. The older public report page is unchanged until Richard has seen this one |
+| 2026-12-25 | repair | Rebuilt the repair step on train data only (all failures shown, 3 drafts, rehearsal, train before gate). One drafted patch, scored live on 10 ads v000 gets wrong in train, got 8 right (also under the two-word quote rule). No gate score yet |
+| 2026-12-25 | scoring | Quotes must share 2 whole words with the labeled span (Richard's choice). PRs 3, 4 and 5 merged at Richard's request |
 
 ## Open items
 
@@ -155,7 +161,6 @@ by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
    `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
    before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The repair
    step was rebuilt on 2026-12-25 (see the status log); its first pilot waits for quota.
-2. **For Richard:** very short quotes score as hits. EVAL_SPEC §4 counts containment, so the
-   quote "a" matches any span that contains it. No reply seen so far exploits this. A minimum
-   quote length would close it, but it changes the scoring rule.
+2. Scores recorded before 2026-12-25 predate the two-word quote rule. The three saved December score
+   files score the same under it. The November and test replies were not saved, so those can't be re-scored.
 3. EVAL_SPEC §7.9: consider a generator from another model family.
