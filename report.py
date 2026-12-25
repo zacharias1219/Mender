@@ -13,6 +13,7 @@ import gate
 import gen_data as gd
 
 RULES = ev.RULES
+SIMULATED = "SIMULATED: scripted model replies (demo.py). These scores say nothing about a real model."
 
 
 def load(run_dir):
@@ -116,6 +117,8 @@ def svg(st):
            f'<rect width="{W}" height="{H}" fill="white"/>',
            '<text x="20" y="20" font-size="13">Gate micro F1 by round</text>',
            '<text x="380" y="20" font-size="13">Test per-rule recall: v000 (grey) vs final (blue)</text>']
+    if st.get("simulated"):
+        out.append(f'<text x="20" y="285" fill="#b00">{SIMULATED}</text>')
     x0, y0, w, h = 40, 40, 300, 200
     out.append(f'<line x1="{x0}" y1="{y0 + h}" x2="{x0 + w}" y2="{y0 + h}" stroke="#999"/>')
     out.append(f'<line x1="{x0}" y1="{y0}" x2="{x0}" y2="{y0 + h}" stroke="#999"/>')
@@ -146,6 +149,8 @@ def svg(st):
 
 def markdown(st, cands, rows):
     L = [f"# Self-repair run {st['run']}", ""]
+    if st.get("simulated"):
+        L += [f"> **{SIMULATED}**", ""]
     if st.get("reuse_test"):
         L += ["> **--reuse-test:** this run scored the test split again for a prompt already in the "
               "ledger. Its test numbers are not a first, blind measurement.", ""]
@@ -209,11 +214,18 @@ def main():
     ap.add_argument("run_dir")
     ap.add_argument("--criteria", action="store_true", help="print S1 to S12 as PASS or FAIL")
     a = ap.parse_args()
+    try:
+        st, cands = load(a.run_dir)
+    except (OSError, ValueError) as e:
+        sys.exit(f"cannot read run.json and candidates.jsonl in {a.run_dir} (pass a run folder, such as docs/results): {e}")
     if a.criteria:
-        for i, n, ok, m in criteria(*load(a.run_dir)):
+        if st.get("simulated"):
+            print(SIMULATED)
+        for i, n, ok, m in criteria(st, cands):
             print(f"{i:<4} {'PASS' if ok else 'FAIL'}  {n}: {m}")
     else:
         write(a.run_dir)
+        print(f"wrote REPORT.md and report.svg in {a.run_dir}")
     return 0
 
 

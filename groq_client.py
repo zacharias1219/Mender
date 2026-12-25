@@ -113,8 +113,8 @@ def _request(model, messages, params):
         if status == 200:
             try:
                 data = json.loads(raw)
-                data["choices"][0]["message"]
-            except (ValueError, KeyError, IndexError, TypeError):
+                data["choices"][0]["message"].get("content")
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                 last = "malformed 200 response"
             else:
                 rate = {k.lower(): v for k, v in rh.items() if k.lower().startswith("x-ratelimit")}
@@ -183,7 +183,7 @@ def chat(model, messages, cache_dir=DEFAULT_CACHE, bypass_cache=False, **params)
         "finish_reason": choice.get("finish_reason"),
         "model_id": data.get("model", model),
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "usage": data.get("usage", {}),
+        "usage": data.get("usage") or {},
         "ratelimit": rate,
     }
     _write_entry(path, entry)

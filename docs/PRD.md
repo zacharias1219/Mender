@@ -30,7 +30,7 @@ A plain-Python harness (standard library only) with four parts:
 
 Data: 90 LLM-generated ads (36 train, 27 gate, 27 test), 26 clean. Every rule appears
 at least twice in train and at least once in each held-out split, and each held-out
-split has 2 clean (one near-miss) and 2 adversarial ads. Spot-checked, frozen, hashed.
+split has 8 clean (one near-miss) and 2 adversarial ads. Spot-checked, frozen, hashed.
 Runtime: Groq free tier, with retry, backoff, and a disk cache.
 
 ## 4. What v1 is not

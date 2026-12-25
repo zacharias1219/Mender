@@ -3,7 +3,11 @@
 An LLM reviewer checks synthetic telehealth ads for six compliance rules. A repair agent
 proposes fixes to the reviewer's prompt, and a deterministic gate admits a fix only if it
 measurably improves results on ads the agent never sees, without breaking anything else.
-Plain Python 3, standard library only, Groq free tier.
+Plain Python 3 (checked on 3.11 and 3.13), standard library only, Groq API.
+
+**Status:** the loop and the gate work, but no real patch has been approved yet: 0 of 33 in
+November, and none of the 3 scored in December.
+See [Results](#results). To watch the whole loop in a second, with no key, run `python demo.py`.
 
 ## Problem
 
@@ -42,11 +46,31 @@ Specs: [PRD](docs/PRD.md), [Eval spec](docs/EVAL_SPEC.md), [Architecture](docs/A
 
 ## Quickstart
 
-Tests run offline, with no key:
+### Without a key
+
+```bash
+python demo.py
+```
+
+runs the real loop, gate, and report against **scripted** model replies. Its patches trip all
+six rejection codes, and two are approved. The scores are simulated: the console, report, and chart
+say so, and the run folder ends in `-demo`.
+
+```bash
+python report.py docs/results --criteria
+```
+
+prints S1 to S12 for the real November run from its saved numbers. The tests are offline too:
 
 ```bash
 python -m unittest discover tests
 ```
+
+### With a Groq key
+
+At the account's 100 requests a day (December 2026), `eval --split train` uses 36 requests, and a
+full `run` needs about 400, so about 4 days ([LIMITS.md](LIMITS.md)). Finished calls are cached:
+after a quota stop, the same command resumes, and repeats only the cache-bypassed reruns.
 
 Live commands need `GROQ_API_KEY` in your shell. In a Claude Code cloud session the key is
 a proxy-injected network secret, so set the variable to any placeholder.
@@ -77,6 +101,19 @@ hash before any API call. (`--sample` and `--freeze` were used once, to build it
 v000 has already been scored on test, so `python run.py run` refuses before spending any
 calls. Use `--skip-test` for a pilot, or `--reuse-test` for a full run with a stamped report.
 
+## Reading the code
+
+| Start with | For |
+|---|---|
+| `gate.py` | The idea of the project: pure functions that turn two result lists into a verdict |
+| `evaluate.py` | How one reply is scored, and every metric |
+| `run.py`, `cmd_run` and `judge` | One round, from proposal to verdict |
+| `demo.py` | What each rejection code looks like, in one short script |
+
+To try another reviewer task, replace `data/dataset.jsonl` and its hash, `prompts/v000.json`, and
+the rule list in `evaluate.py`. The rule wording in `repair.py` and the constraints in `gen_data.py`
+are written for telehealth ads, so they need editing too. In `gate.py` only the self-test names rules.
+
 ## Results site
 
 [`site/`](site) explains the harness and shows every recorded patch. It is plain HTML, CSS and
@@ -105,6 +142,9 @@ final prompt is the baseline v000.
 | Gate micro F1 | 0.667 | 0.667 |
 | Train micro F1 | 0.769 | 0.769 |
 
+The clearest thing left to repair is R1 (missing disclosure): in November v000 found 1 of 6 cases on
+train and 0 of 4 on gate.
+
 | Criterion | Result |
 |---|---|
 | S1, S1a-c accepted patch | FAIL: 0 of 9 approved (0 of 33 across 4 pilots and the full run) |
@@ -115,12 +155,12 @@ final prompt is the baseline v000.
 | S8 re-scoring from cache | PASS: delta 0.000, 0 network calls (says nothing about fresh calls, see below) |
 | S9 spot-check | PASS: 15/15 |
 | S10 dataset shape and keyword audit | PASS: 90 ads, 26 clean, keyword F1 0.548 on gate, 0.407 on test |
-| S11 full run, no unrecovered API failures | PASS |
+| S11 full run on the free tier, no unrecovered API failures | PASS, though November's work used four free accounts (see Limits) |
 
 What this shows: the gate rejects patches for real, specific reasons. The best pilot patch
 lifted gate micro F1 from 0.667 to 0.808 (+5 TP pairs) but broke one case the baseline got
 right, so it was refused. What it does not show: a real patch being admitted. That path is
-covered only by offline tests (`tests/test_run.py`).
+covered only by offline tests (`tests/test_run.py`) and the scripted demo.
 
 ### How noisy is one measurement?
 
