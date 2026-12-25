@@ -114,6 +114,18 @@ To try another reviewer task, replace `data/dataset.jsonl` and its hash, `prompt
 the rule list in `evaluate.py`. The rule wording in `repair.py` and the constraints in `gen_data.py`
 are written for telehealth ads, so they need editing too. In `gate.py` only the self-test names rules.
 
+## Results site
+
+[`site/`](site) explains the harness and shows every recorded patch. It is plain HTML, CSS and
+JavaScript with no build step. After adding results, regenerate its data and run the tests,
+which compare the numbers on the page with the run files:
+
+```bash
+python site/build_data.py
+```
+
+To preview it, run `python -m http.server -d site` and open the address it prints.
+
 ## Results
 
 Full run `20261108T152027Z`: 3 rounds x 3 candidates, dataset sha256 `c6cc2e21…`. The

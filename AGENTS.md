@@ -77,6 +77,11 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 `spotcheck.md`), `tests/` (offline, no key), `LIMITS.md`, `docs/`, `runs/<timestamp>/`
 (gitignored).
 
+`site/` is the results site (static, published as an artifact). `site/build_data.py` writes
+`site/data.js` from the records, `tests/test_site.py` checks that the page still matches them,
+and `site/art/weave.html` renders the images in `site/img/`. GSAP and Lenis load from a CDN in
+the page only; the harness stays standard library.
+
 ## Environment facts (learned in this cloud container)
 
 - Python 3.13. Outbound HTTPS goes through an agent proxy. `SSL_CERT_FILE` is already set,
@@ -138,6 +143,7 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 | 2026-11-08 | 5 | README and PR 1 merged into main |
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
 | 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, a C2 check that the held-out near-miss ad carries its notices, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
+| 2026-12-25 | site | Results site added in `site/`, built from recorded runs with no Groq calls. The older public report page is unchanged until Richard has seen this one |
 
 ## Open items
 
