@@ -76,6 +76,22 @@ class ReasonCodeTest(unittest.TestCase):
         g, t = results(9)
         self.assertEqual(verdict(g, t, stability=results(6)[0]), "unstable_on_rerun")
 
+    def test_f1_gain_threshold_is_exactly_three_points(self):  # G1
+        def split(tp, fp, fn):
+            return [{"tp": tp, "fp": fp, "fn": fn, "parsed": True}]
+        # 0.750 -> 0.771 with +2 pairs is short; 0.750 -> 0.780 with +3 pairs is exactly enough.
+        self.assertEqual(gate.gate_check(split(30, 10, 10), split(32, 11, 8)), "no_f1_gain")
+        self.assertIsNone(gate.gate_check(split(36, 10, 14), split(39, 11, 11)))
+
+    def test_winner_whose_rerun_stops_parsing_is_unstable(self):  # G5 includes G4
+        self.assertEqual(verdict(*results(9), stability=results(9, parsed={"gc": False})[0]), "unstable_on_rerun")
+
+    def test_one_lost_case_in_a_common_rule_is_still_a_recall_drop(self):  # G2 has no tolerance
+        cases = [case(f"z{i}", "train", ["R6"]) for i in range(25)]
+        prev = [res(c, ["R6"]) for c in cases]
+        lost = res(cases[0], [])
+        self.assertEqual(gate.confirm(prev, [lost] + prev[1:], {"z0": [lost, lost]}, cases), "rule_recall_drop")
+
 
 class ConfirmationTest(unittest.TestCase):
     def test_noise_only_flip_is_cleared_by_confirmation(self):
@@ -87,6 +103,10 @@ class ConfirmationTest(unittest.TestCase):
         g, t = results(9, train={"t1": []})
         good, bad = res(TRAIN[0], ["R3"]), res(TRAIN[0], [])
         self.assertEqual(verdict(g, t, rerun=lambda cid: [good, bad]), "rule_recall_drop")
+
+    def test_one_good_rerun_does_not_clear_a_broken_clean_ad(self):
+        bad, good = res(TRAIN[2], [], ["R5"]), res(TRAIN[2], [])
+        self.assertEqual(verdict(*results(9, fp={"tc": ["R5"]}), rerun=lambda cid: [bad, good]), "case_regression")
 
     def test_losses_finds_lost_pairs_and_broken_cases_only(self):
         g, t = results(9, train={"t1": []}, fp={"tc": ["R5"]})

@@ -91,9 +91,15 @@ def cmd_eval(a):
     digest = check_dataset()
     if a.split == "test":
         sys.exit("refused: the test split is scored only inside `python run.py run` (G7)")
-    prompt = ev.load_prompt(a.prompt)
+    try:
+        prompt = ev.load_prompt(a.prompt)
+    except (OSError, ValueError) as e:
+        sys.exit(f"abort: cannot read the prompt: {e}")
     cases = [c for c in gd.read_jsonl(gd.DATASET) if c["split"] == a.split]
-    results = ev.evaluate_split(prompt, cases)
+    try:
+        results = ev.evaluate_split(prompt, cases)
+    except gc.GroqError as e:
+        sys.exit(f"abort: {e}. Finished calls are in the cache; the same command resumes from there.")
     out = os.path.join(gd.ROOT, "runs", "eval", f"{prompt['version']}_{a.split}.jsonl")
     ev.write_results(out, results)
     print(f"dataset {digest[:12]}  prompt {prompt['version']}  split {a.split}  ads {len(cases)}")

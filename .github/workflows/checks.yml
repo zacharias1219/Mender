@@ -1,0 +1,31 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:  # no API key here: everything below runs without one
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests
+        run: python -m unittest discover tests
+      - name: Frozen dataset (hash, C1 to C8, keyword audit)
+        run: python run.py gen-data --validate
+      - name: Demo
+        run: python demo.py
+      - name: No key or run output is tracked
+        run: |
+          if git grep -nE 'gs[k]_[A-Za-z0-9]{20,}'; then exit 1; fi
+          if git ls-files | grep -E '^(runs|cache)/|(^|/)\.env'; then exit 1; fi

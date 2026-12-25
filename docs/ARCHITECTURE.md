@@ -65,12 +65,13 @@ If this module is removed, the rest is an ordinary prompt-tuning loop.
 
 1. Load the current prompt and its cached baseline results (train, gate).
 2. Cluster train failures by rule and error kind (missed or false alarm). Take the largest
-   cluster and up to 5 examples.
+   cluster (all of them when tied) and up to 5 examples in total.
 3. Repair agent receives prompt, examples, train metrics, and past rejections with codes.
    Example ads are passed as quoted data. The agent has no tools or file access.
 4. It returns 3 structured patches: section, new text, rationale, target cluster. Any
    reply that fails the schema is a rejected candidate.
-5. Prechecks run (locked section, size cap, no 6-word run from a dataset ad).
+5. Prechecks run (locked section, size cap, no 6-word run from a dataset ad, not already
+   rejected against the same prompt).
 6. For each survivor, evaluate on the gate split. Check F1 gain, pair gain, and parse
    failures.
 7. If those pass, evaluate on train. Check rule recall drops and case regressions,
@@ -105,11 +106,16 @@ selfrepair/
   LIMITS.md                     free-tier limits, recorded by hand
   docs/                         the four Markdown documents and final results
   prompts/v000.json             baseline written by hand, reviewed before any run
-  .gitignore                    runs/, cache, and any env file
+  demo.py                       the loop with scripted model replies, no key needed
+  .github/workflows/checks.yml  the offline checks, on every pull request
+  .gitignore                    runs/, cache/, and any env file
+  cache/                        Groq responses, shared by all runs so that they can resume
   runs/<timestamp>/
-    prompts/vNNN.json           accepted versions
+    run.json                    state, saved after every step
+    dataset.jsonl               the frozen dataset this run used
+    prompts/vNNN.json           v000 and every accepted version
     candidates.jsonl            every patch, rationale, verdict, reason code
-    cache/                      Groq responses
+    rerun_cache/                cache-bypassed reruns, kept apart from cache/
     REPORT.md  report.svg
   README.md
 ```
@@ -130,7 +136,7 @@ selfrepair/
 
 - Data generation: about 90 calls to 120b, plus retries.
 - Per candidate, worst case: 27 gate + 36 train = 63 reviewer calls. Baseline is cached.
-- Per round, worst case: 3 x 63, one 27-call rerun, 3 repair calls, about 220 calls.
 - Confirmation re-queries add 2 calls per lost case, usually under 20 per candidate.
-- A full 8-round worst case is about 1,750 calls. Short-circuiting and the cache bring
+- Per round, worst case: 3 x 83, up to three 27-call reruns, 1 repair call, about 330 calls.
+- A full 8-round worst case is about 2,700 calls. Short-circuiting and the cache bring
   the typical run well below that. Rounds or candidates are the levers if limits bind.

@@ -114,6 +114,34 @@ class ValidatorTest(unittest.TestCase):
                 c["text"] += " " + " ".join(f"{c['id']}pad{j}" for j in range(30))
         self.assertFails("C8")
 
+    def test_c1_floor_is_two_ads_in_train(self):
+        r2 = [c for c in self.cases if c["split"] == "train" and "R2" in {l["rule"] for l in c["labels"]}]
+        for c in r2[1:]:
+            c["labels"] = [l for l in c["labels"] if l["rule"] != "R2"]
+        self.assertFails("C1")
+
+    def test_c2_needs_a_second_clean_ad(self):
+        for c in self.cases:
+            if c["split"] == "gate" and c["flags"] == ["clean"]:
+                c["labels"] = [{"rule": "R3", "quotes": [c["text"].split()[0]]}]
+        self.assertFails("C2")
+
+    def test_c2_near_miss_must_carry_the_notice_it_needs(self):
+        first(self.cases, "gate", "near_miss")["text"] += " Prescriptions available"
+        self.assertFails("C2")
+
+    def test_c4_needs_two_adversarial_train_ads(self):
+        first(self.cases, "train", "a1")["flags"] = []
+        self.assertFails("C4")
+
+    def test_c8_limit_is_twenty_percent(self):
+        def ad(split, words, clean):
+            return {"id": f"{split}{words}", "split": split, "flags": [], "text": " ".join(["w"] * words),
+                    "labels": [] if clean else [{"rule": "R3", "quotes": ["w"]}]}
+        for clean_words, ok in ((48, True), (50, False)):  # 40-word violating ads: +20%, then +25%
+            cases = [ad(s, n, k) for s in gd.SPLITS for n, k in ((40, False), (clean_words, True))]
+            self.assertEqual(self.verdict(cases)["C8"], ok, clean_words)
+
 
 class GenerationHelpersTest(unittest.TestCase):
     def test_parse_reply_normalizes_typography_in_ad_and_quotes(self):

@@ -1,5 +1,8 @@
 # Groq free-tier limits (BUILD_STEPS Step 1, check 4)
 
+**Current limit: 100 requests per day per model (2026-12-24, last section).** The sections below
+are kept in date order as the record of each decision.
+
 Source: Richard's Groq console (Settings, Limits), 2026-11-08. The RPD and TPM rows match the
 `x-ratelimit-*` headers returned by `python groq_client.py --ping`.
 
