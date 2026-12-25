@@ -145,6 +145,7 @@ the page only; the harness stays standard library.
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
 | 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, a C2 check that the held-out near-miss ad carries its notices, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
 | 2026-12-25 | site | Results site added in `site/`, built from recorded runs with no Groq calls. The older public report page is unchanged until Richard has seen this one |
+| 2026-12-25 | scoring | Quotes must share 2 whole words with the labeled span (Richard's choice). PRs 3, 4 and 5 merged at Richard's request |
 
 ## Open items
 
@@ -153,9 +154,6 @@ the page only; the harness stays standard library.
    `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
    before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The agent
    still spends one patch in three on a reworded `role` line, which has only added false alarms.
-2. **For Richard:** very short quotes score as hits. EVAL_SPEC §4 counts containment, so the
-   quote "a" matches any span that contains it. No reply seen so far exploits this. A minimum
-   quote length would close it, but it changes the scoring rule. Measured 2026-12-25: requiring two
-   words shared with the span leaves the three saved December score files unchanged (test and
-   November replies were not saved, so they cannot be re-scored).
+2. Scores recorded before 2026-12-25 predate the two-word quote rule. The three saved December score
+   files score the same under it. The November and test replies were not saved, so those can't be re-scored.
 3. EVAL_SPEC §7.9: consider a generator from another model family.
