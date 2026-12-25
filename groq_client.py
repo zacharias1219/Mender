@@ -7,6 +7,7 @@ Usage: python groq_client.py --ping [--cache-dir DIR]
 import argparse
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -31,6 +32,10 @@ _sleep = time.sleep      # replaced in tests
 
 class GroqError(Exception):
     """A call failed for good: retries exhausted, or a non-retryable HTTP error."""
+
+
+class GroqExhausted(GroqError):
+    """Every retry failed (408, 429, 5xx, or network). Three in a row abort a run."""
 
 
 class GroqBadOutput(GroqError):
@@ -103,7 +108,7 @@ def _request(model, messages, params):
         network_calls += 1
         try:
             status, rh, raw = _post(body, headers)
-        except (urllib.error.URLError, OSError) as e:  # network failure: retryable
+        except (OSError, http.client.HTTPException) as e:  # network failure or cut-off body: retryable
             status, rh, raw, last = 0, {}, b"", type(e).__name__
         if status == 200:
             try:
@@ -114,7 +119,7 @@ def _request(model, messages, params):
             else:
                 rate = {k.lower(): v for k, v in rh.items() if k.lower().startswith("x-ratelimit")}
                 return data, rate
-        elif status and status != 429 and status < 500:
+        elif status and status not in (408, 429) and status < 500:
             err = _error_body(raw)
             cls = GroqBadOutput if err.get("code") == "json_validate_failed" else GroqError
             raise cls(f"HTTP {status} from Groq for {model}: {_safe_error(raw)}")
@@ -129,7 +134,7 @@ def _request(model, messages, params):
         except (TypeError, ValueError):
             pass
         _sleep(wait)
-    raise GroqError(f"retries exhausted for {model} after {MAX_RETRIES + 1} attempts ({last})")
+    raise GroqExhausted(f"retries exhausted for {model} after {MAX_RETRIES + 1} attempts ({last})")
 
 
 def _error_body(raw):
@@ -165,12 +170,12 @@ def chat(model, messages, cache_dir=DEFAULT_CACHE, bypass_cache=False, **params)
             return {**entry, "cached": True}
     try:
         data, rate = _request(model, messages, params)
+        if data["choices"][0].get("finish_reason") == "length":
+            limit = 2 * int(params.get("max_completion_tokens") or 1024)
+            data, rate = _request(model, messages, {**params, "max_completion_tokens": limit})
     except GroqBadOutput:  # JSON mode rejected the reply: cache it as an empty reply so replays match
         data, rate = {"model": model, "choices": [{"message": {"content": ""},
                                                    "finish_reason": "json_validate_failed"}]}, {}
-    if data["choices"][0].get("finish_reason") == "length":
-        tok = "max_tokens" if "max_tokens" in params else "max_completion_tokens"
-        data, rate = _request(model, messages, {**params, tok: 2 * int(params.get(tok) or 1024)})
     choice = data["choices"][0]
     entry = {
         "key": key, "model": model, "params": params,

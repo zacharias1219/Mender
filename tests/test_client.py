@@ -67,6 +67,11 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(len(fake.sent), gc.MAX_RETRIES + 1)
         self.assertEqual(self.files(), [])  # nothing cached on failure
 
+    def test_408_is_retried(self):
+        fake = self.use((408, {}, b"timeout"), ok())
+        self.assertEqual(self.call()["content"], "pong")
+        self.assertEqual(len(fake.sent), 2)
+
     def test_4xx_is_not_retried(self):
         fake = self.use((401, {}, b'{"error":{"message":"Invalid API Key"}}'))
         with self.assertRaises(gc.GroqError) as cm:

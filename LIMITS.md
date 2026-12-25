@@ -60,3 +60,18 @@ raised gate F1 from 0.667 to 0.808 (+5 TP pairs) but broke a previously correct 
 No threshold changed. The test split had not been touched by then. New worst case is
 about 3 x (3 x 83 + 81 + 1) = ~990 reviewer calls; a typical run is about 350 calls, or
 about 200K tokens. If the daily quota runs out, the run resumes from cache on a new key.
+
+## Update (2026-12-24)
+
+The account now returns `x-ratelimit-limit-requests=100` for both models: **100 requests per
+day**, down from 1,000. Requests are the binding limit, no longer tokens. Rejected (429)
+requests don't count toward it.
+
+| Work | Reviewer calls | Days at 100 per day |
+|---|---|---|
+| Baseline train + gate, with an empty cache | 63 | 0.6 |
+| Typical 3 x 3 run plus test scoring | ~400 | ~4 |
+| Spec budget, 8 x 3, worst case | ~2,700 | ~27 |
+
+The cache lives in the container, so a multi-day run needs one that stays up, or a paid tier.
+At about 570 tokens per call, a typical run is about 230K tokens.

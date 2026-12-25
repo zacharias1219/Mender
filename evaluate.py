@@ -22,6 +22,11 @@ def tokens(text):
     return _TOKEN.findall(text.lower())
 
 
+def ngrams(text, n):
+    t = tokens(text.translate(ASCII))
+    return {tuple(t[i:i + n]) for i in range(len(t) - n + 1)}
+
+
 def overlaps(quote, span):
     """Containment either way, or at least half of the shorter span's tokens shared."""
     q, s = quote.strip().lower(), span.strip().lower()
@@ -119,19 +124,14 @@ def review_case(prompt, case, cache_dir=gc.DEFAULT_CACHE, bypass_cache=False):
     return res
 
 
-def evaluate_split(prompt, cases, cache_dir=gc.DEFAULT_CACHE, bypass_cache=False, log=None):
-    out = []
-    for c in cases:
-        out.append(review_case(prompt, c, cache_dir, bypass_cache))
-        if log:
-            log(f"{c['id']}: tp {out[-1]['tp']} fp {out[-1]['fp']} fn {out[-1]['fn']}"
-                f"{'' if out[-1]['parsed'] else ' PARSE FAIL'}")
-    return out
+def evaluate_split(prompt, cases):
+    return [review_case(prompt, c) for c in cases]
 
 
 def correct(res):
-    """Fully correct case: predicted rule set equals the labeled set, with matching spans."""
-    return res["fp"] == 0 and res["fn"] == 0
+    """Fully correct case: a valid reply whose rule set equals the labeled set, with matching spans.
+    An invalid reply is a failed case even on a clean ad (ARCHITECTURE section 7)."""
+    return res["parsed"] and res["fp"] == 0 and res["fn"] == 0
 
 
 def metrics(results, cases):
