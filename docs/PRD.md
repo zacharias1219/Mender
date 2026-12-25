@@ -24,7 +24,7 @@ A plain-Python harness (standard library only) with four parts:
    strict JSON listing compliance violations (six ad rules, see EVAL_SPEC.md).
 2. Eval: scores the reviewer against labeled cases, per case and per rule.
 3. Repair agent: `openai/gpt-oss-120b` proposes patches to one section of the
-   reviewer prompt, based on train failures only.
+   reviewer prompt, based on train ads only.
 4. Gate: deterministic code that approves a patch only if it improves results
    and breaks nothing.
 
@@ -45,13 +45,15 @@ Runtime: Groq free tier, with retry, backoff, and a disk cache.
 ## 5. Guardrails
 
 Repair agent
-- Sees train failures only (up to 5 from the largest failure cluster), never gate
-  or test data, and receives only coarse reason codes from the gate.
+- Sees train ads only: up to 12 failures from the largest failure cluster (or clusters,
+  when tied), up to 4 clean ads the reviewer judged correctly, and how its rejected patches
+  scored on train. Never gate or test data, and only coarse reason codes from the gate.
 - Has no tools or file access. Example ads arrive as quoted data, and its reply must
   pass strict JSON and schema checks.
 - Patches one named section per candidate. The output-format section is locked.
 - Auto-rejected before the gate for: any 6-word run copied from a dataset ad, a
-  disallowed section, or prompt growth over 25% versus baseline.
+  disallowed section, prompt growth over 25% versus baseline, a rule definition that drops
+  a rule, or text that never names the failing rule.
 
 Gate (approve only if all hold)
 - Gate-set micro F1 up by at least +0.03 and at least 2 more true-positive pairs.

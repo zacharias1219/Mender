@@ -32,13 +32,14 @@ says it improves things without breaking anything.
 | groq_client.py | POST chat completions, retry with backoff on 429 and 5xx, disk cache keyed on sha256(model, params, messages) with atomic writes and validated reads, model id and date stored per entry, key from env, `--ping` self-check | yes | Plain |
 | gen_data.py | Recipes to 120b, validators, spot-check sampler, freeze and hash | yes | Plain |
 | evaluate.py | Run reviewer on a split, parse JSON, apply matching rule, return results and metrics | yes | Plain |
-| repair.py | Build context from train failures, ask 120b for 3 patches, run prechecks | yes | Plain |
+| repair.py | Build context from train ads, ask 120b for 3 drafts of 3 patches, run prechecks, rehearse them on train ads, return the best 3 | yes | Plain |
 | gate.py | Pure function: previous results, candidate results, rerun results to verdict and reason code | no | **New** |
 | run.py | argparse CLI (`gen-data` with `--validate/--sample/--freeze`, `eval`, `run` with `--skip-test/--reuse-test`), the loop, run folder state | no | Plain |
 | report.py | `REPORT.md` and `report.svg` from logged numbers; `--criteria` prints PRD S1 to S12 as PASS or FAIL | no | Plain |
 
 The reviewer prompt lives in `prompts/vNNN.json` as named sections: `role`,
-`rule_definitions`, `decision_rules`, `output_format` (locked).
+`rule_definitions`, `decision_rules`, `output_format` (locked). `role` is not offered to the
+repair agent: rewording it cannot state a rule.
 
 ## 3. Ordinary parts and the one new idea
 
@@ -65,15 +66,20 @@ If this module is removed, the rest is an ordinary prompt-tuning loop.
 
 1. Load the current prompt and its cached baseline results (train, gate).
 2. Cluster train failures by rule and error kind (missed or false alarm). Take the largest
-   cluster and up to 5 examples.
-3. Repair agent receives prompt, examples, train metrics, and past rejections with codes.
-   Example ads are passed as quoted data. The agent has no tools or file access.
-4. It returns 3 structured patches: section, new text, rationale, target cluster. Any
-   reply that fails the schema is a rejected candidate.
-5. Prechecks run (locked section, size cap, no 6-word run from a dataset ad).
-6. For each survivor, evaluate on the gate split. Check F1 gain, pair gain, and parse
-   failures.
-7. If those pass, evaluate on train. Check rule recall drops and case regressions,
+   cluster (all of them when tied), up to 12 examples, plus up to 4 clean ads judged correctly.
+3. Repair agent receives prompt, examples, train metrics, and past rejections with codes and
+   their train results. Example ads are passed as quoted data. The agent has no tools or file
+   access. It lists every trigger of the failing rule before it writes a patch.
+4. It returns 3 structured patches: section, new text, rationale, target cluster. This is done
+   3 times, independently. Any reply that fails the schema is a failed patch.
+5. Prechecks run (locked section, size cap, no 6-word run from a dataset ad, every rule still
+   defined, failing rule named). A failed patch goes back up to twice for correction, with its
+   own text and the problem only. Then 120b applies each valid patch to the example ads
+   (a rehearsal), and the 3 patches that sort them best become the round's candidates.
+6. For each candidate, evaluate the failing train ads, then the rest of train. It is rejected
+   as `no_f1_gain` if it finds no missed violation, or if train micro F1 does not rise.
+7. For each survivor, evaluate on the gate split. Check F1 gain, pair gain, and parse
+   failures. If those pass, check rule recall drops and case regressions over train and gate,
    confirming any loss with two cache-bypassed re-queries.
 8. Rank the passers (highest gate F1, smaller diff on ties). Rerun the best on the gate
    split with the cache bypassed. If it fails, try the next, up to 3 reruns.
@@ -91,7 +97,8 @@ patch   {round, cand, section, new_text, rationale, cluster}
 verdict {round, cand, approved, reason, gate_f1_delta, train_f1_delta}
 ```
 
-`train_f1_delta` is null when a candidate is rejected before the train evaluation.
+`train_f1_delta` is null when a candidate is rejected before all of train is scored, and
+`gate_f1_delta` when it is rejected on train.
 
 ## 6. Layout
 

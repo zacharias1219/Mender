@@ -11,7 +11,7 @@ wins. Fix this file in the same change.
    `requests`, `openai`, `groq`, `pydantic`, or `pytest`. HTTP uses `urllib.request`, tests
    use `unittest`.
 2. **No agentic framework.** No LangChain, LlamaIndex, DSPy, CrewAI, AutoGen, or agent
-   SDKs. The repair agent is one plain chat-completion call with no tools (G11).
+   SDKs. The repair agent makes plain chat-completion calls with no tools (G11).
 3. **Make the smallest change that works.** Build only what the current build step needs.
    No speculative abstractions, config systems, plugins, or extra files. Prefer one
    function to a class, and one file to a package.
@@ -57,7 +57,9 @@ wins. Fix this file in the same change.
 | ROUNDS / CANDIDATES | spec 8 / 3; `run.py` has 3 / 3 (change only via LIMITS.md, before a full run) |
 | Stop | 8 rounds, or 3 consecutive all-rejected rounds. Abort on hash mismatch or 3 consecutive exhausted API calls |
 | Repair prechecks | locked `output_format` byte-identical, growth <= 25% vs baseline, no 6-word run copied from any dataset ad |
-| Repair context | train failures only: largest cluster (all of them when tied), up to 5 examples in total, plus reason codes |
+| Repair context | train only: largest cluster (all of them when tied), up to 12 failures and 4 clean ads judged correctly, train scores of rejected patches, plus reason codes |
+| Repair round | 3 drafts x 3 patches, up to 2 corrections each, rehearsed by 120b on those train ads; best 3 are tested |
+| Order of tests | failing train ads, rest of train (micro F1 must rise), then gate |
 | Reason codes | `precheck_failed`, `no_f1_gain`, `parse_failures`, `rule_recall_drop`, `case_regression`, `unstable_on_rerun` |
 | Shortcut audit | keyword-baseline micro F1 < 0.70 on gate and on test |
 | Spot-check | >= 14 of 15 correct |
@@ -117,6 +119,9 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
   together, after both prompts are scored, so an abort in between stays resumable.
 - **No retry until it passes**: a patch already rejected against the current prompt fails the
   precheck.
+- **Why early patches failed**: up to 12/2026 the agent saw 5 of 12 failures, none about price, so
+  it wrote prescription-only R1 patches, which cause false alarms. R1 needs all three notices.
+- **`role` is not patchable**: a reworded role cannot state a rule and only added false alarms.
 - **Repair wording**: the model overshoots any length it is given, so limits are stated at
   75% of the real budget. Asking it to name notices, not list sample phrases, keeps it clear
   of the copy check. Compare wordings on train data and 120b alone, before spending gate calls.

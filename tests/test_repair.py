@@ -36,6 +36,19 @@ class PrecheckTest(unittest.TestCase):
         run = " ".join(ad.split()[3:9])
         self.assertIn("6-word run", repair.precheck(patch(text=f"Flag ads like: {run}."), BASE, BASE, ADS))
 
+    def test_copied_run_is_quoted_only_from_a_training_ad(self):
+        for split, quoted in (("train", True), ("gate", False), ("test", False)):
+            run = " ".join(next(c for c in CASES if c["split"] == split)["text"].split()[3:9])
+            why = repair.precheck(patch(text=run), BASE, BASE, ADS, [c["text"] for c in TRAIN])
+            self.assertIsNotNone(why, split)
+            self.assertEqual(' '.join(ev.tokens(run)) in why, quoted, split)
+
+    def test_rule_definitions_patch_must_keep_every_rule(self):
+        self.assertIn("R2", repair.precheck(patch("rule_definitions", "R1 needs a notice."), BASE, BASE, ADS))
+
+    def test_role_is_not_editable(self):
+        self.assertIn("locked", repair.precheck(patch("role", "You find missing notices."), BASE, BASE, ADS))
+
     def test_non_json_reply_rejects_every_candidate(self):
         out = repair.parse_patches("Sure! Here are my ideas.", 2)
         self.assertEqual([p for p, _ in out], [None, None])
@@ -60,7 +73,7 @@ class RepairInputTest(unittest.TestCase):
             labeled = [l["rule"] for l in c["labels"]]
             results.append(res(c, [r for r in labeled if not (r == "R5" and c["id"] in missed)]))
             results[-1]["preds"] = []
-        rejections = [{"round": 1, "section": "role", "rationale": "tried", "reason": "no_f1_gain"}]
+        rejections = [{"round": 1, "section": "role", "new_text": "Look harder.", "rationale": "tried", "reason": "no_f1_gain"}]
         msgs, cluster = repair.build_messages(BASE, BASE, results, TRAIN, rejections, 2)
         return a2, msgs, cluster
 
@@ -99,12 +112,29 @@ class RepairInputTest(unittest.TestCase):
         self.assertEqual(heads, ["Example 1 (R2 missed)", "Example 2 (R6 false_alarm)",
                                  "Example 3 (R2 missed)", "Example 4 (R6 false_alarm)"])
 
-    def test_at_most_five_examples(self):  # PRD section 5
-        results = [res(c, [], () if c["labels"] else ["R6"]) for c in TRAIN]
+    def test_every_failure_of_the_largest_clusters_is_shown(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "docs", "results", "2026-12-24-remeasure",
+                               "v000_train.jsonl"), encoding="utf-8") as f:
+            results = [json.loads(line) for line in f]  # real v000 replies: R1 missed 6, R1 false alarms 6
+        msgs, cluster = repair.build_messages(BASE, BASE, results, TRAIN, [], 3)
+        self.assertEqual(cluster, "R1 false_alarm + R1 missed")
+        heads = [line for line in msgs[1]["content"].split("\n") if line.startswith("Example ")]
+        self.assertEqual(sorted(h.split("(")[1] for h in heads), ["R1 false_alarm)"] * 6 + ["R1 missed)"] * 6)
+        for quote in ("persistent sneezing", "acyclovir", "$29.99 a month"):  # one per notice R1 needs
+            self.assertIn(f"Correct violations: R1 ({quote!r}", msgs[1]["content"])
+
+    def test_correct_examples_are_clean_and_judged_right(self):
+        clean = [c for c in TRAIN if not c["labels"]]
+        wrong = clean[0]
+        results = [res(c, [], ["R6"] if c is wrong else []) for c in TRAIN]
         for r in results:
             r["preds"] = []
-        msgs, _ = repair.build_messages(BASE, BASE, results, TRAIN, [], 3)
-        self.assertEqual(msgs[1]["content"].count("<<<AD"), 5)
+        body = repair.build_messages(BASE, BASE, results, TRAIN, [], 3)[0][1]["content"]
+        shown = body.split("Correct example ")[1:]
+        self.assertEqual(len(shown), repair.MAX_CONTRAST)
+        for block in shown:
+            text = block.split("<<<AD\n")[1].split("\nAD>>>")[0]
+            self.assertIn(text, [c["text"] for c in clean if c is not wrong])
 
     def test_budget_keeps_prompt_within_growth_cap(self):
         budget, limit = repair.budgets(BASE, BASE)

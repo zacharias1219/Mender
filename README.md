@@ -26,10 +26,13 @@ prompts/vNNN -> reviewer (gpt-oss-20b) -> eval (deterministic matching) -> per-c
 - **Reviewer** (`evaluate.py`): returns JSON violations, each with a verbatim evidence
   quote. A detection counts only if the rule matches and the quote is in the ad and
   overlaps a labeled span.
-- **Repair agent** (`repair.py`): one plain chat call, with no tools. It sees up to 5 train
-  failures from the largest cluster (or clusters, when tied) and past reason codes, and never
-  any gate or test ads. Prechecks reject locked-section edits, more than 25% growth, any
-  6-word run copied from a dataset ad, and a patch already rejected against the same prompt.
+- **Repair agent** (`repair.py`): plain chat calls, with no tools. It sees up to 12 train
+  failures from the largest cluster (or clusters, when tied), a few clean ads for contrast, and
+  how its rejected patches did on train, and never any gate or test ads. It writes nine patches a
+  round, rehearses them on those train ads, and sends the best three to the reviewer. A patch
+  must raise train F1 before it may be scored on the gate split. Prechecks reject
+  locked-section edits, more than 25% growth, any 6-word run copied from a dataset ad, and a
+  patch already rejected against the same prompt.
 - **Gate** (`gate.py`, pure code): G1 gate micro F1 +0.03 and +2 TP pairs; G4 parse
   failures do not rise; G2 no rule recall drop and G3 no previously correct case broken,
   pooled over train and gate, with every loss confirmed by 2 cache-bypassed re-queries;
