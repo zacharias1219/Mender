@@ -10,6 +10,7 @@ SECTIONS = ("role", "rule_definitions", "decision_rules", "output_format")
 REVIEWER = "openai/gpt-oss-20b"
 REVIEW_PARAMS = {"temperature": 0, "max_completion_tokens": 1024, "reasoning_effort": "low",
                  "response_format": {"type": "json_object"}}
+MIN_SHARED = 2  # whole words a quote must share with the labeled span (all of them, if it has fewer)
 _TOKEN = re.compile(r"[a-z0-9$%']+")
 # Same typography map the generator applied to the frozen ads, so a curly quote in a reply
 # still matches. Only punctuation is mapped; words must match exactly.
@@ -27,19 +28,22 @@ def ngrams(text, n):
     return {tuple(t[i:i + n]) for i in range(len(t) - n + 1)}
 
 
-def overlaps(quote, span):
-    """Containment either way, or at least half of the shorter span's tokens shared."""
+def overlaps(quote, span, min_shared=MIN_SHARED):
+    """At least min_shared whole words in common, and either containment (either way) or at least
+    half of the shorter span's tokens shared."""
     q, s = quote.strip().lower(), span.strip().lower()
     if not q or not s:
         return False
+    tq, ts = set(tokens(q)), set(tokens(s))
+    if len(tq & ts) < min(min_shared, len(ts)):
+        return False
     if q in s or s in q:
         return True
-    tq, ts = set(tokens(q)), set(tokens(s))
     shorter = min(len(tq), len(ts))
     return shorter > 0 and len(tq & ts) >= shorter / 2
 
 
-def score_case(case, preds):
+def score_case(case, preds, min_shared=MIN_SHARED):
     """preds: [{rule, quote}]. Unit is a (case, rule) pair; predictions are deduplicated per pair.
 
     A pair is a TP if any of its quotes is a verbatim substring of the ad that overlaps a labeled
@@ -55,7 +59,7 @@ def score_case(case, preds):
     tp, fp, status = [], [], {}
     for rule, quotes in by_rule.items():
         real = [q for q in quotes if q and q in text]
-        if rule in labeled and any(overlaps(q, s) for q in real for s in labeled[rule]):
+        if rule in labeled and any(overlaps(q, s, min_shared) for q in real for s in labeled[rule]):
             tp.append(rule)
             status[rule] = "tp"
             continue

@@ -28,8 +28,8 @@ prompts/vNNN -> reviewer (gpt-oss-20b) -> eval (deterministic matching) -> per-c
 ```
 
 - **Reviewer** (`evaluate.py`): returns JSON violations, each with a verbatim evidence
-  quote. A detection counts only if the rule matches and the quote is in the ad and
-  overlaps a labeled span.
+  quote. A detection counts only if the rule matches and the quote is in the ad, overlaps a
+  labeled span, and shares at least two words with it.
 - **Repair agent** (`repair.py`): one plain chat call, with no tools. It sees up to 5 train
   failures from the largest cluster (or clusters, when tied) and past reason codes, and never
   any gate or test ads. Prechecks reject locked-section edits, more than 25% growth, any
@@ -203,5 +203,7 @@ the confirmed no-regression checks, and the stability rerun carry most of the we
   may share blind spots (EVAL_SPEC 7.9).
 - **The test split was scored once** (v000 = final). Any further full run must pass
   `--reuse-test`, and its report says so.
+- **The two-word quote rule came later.** It was added on 2026-12-25. The saved December scores are the
+  same under it. The November and test replies were not saved, so those scores can't be re-checked.
 - **Spot-check by chat.** The 15/15 result was given in chat and recorded in
   `data/spotcheck.md` by Claude.
