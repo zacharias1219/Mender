@@ -95,7 +95,8 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
   local machine with a real key in the shell, also run the literal
   `grep -r "$GROQ_API_KEY"` check.
 - GitHub: `gh api` (REST) works. `gh pr` and other GraphQL-backed commands are refused.
-- Groq limits on 2026-12-24: 100 requests/day per model, 8K tokens/minute. Check
+- Groq limits on 2026-12-25, per model: 100 requests/day, 200K tokens/day, 8K tokens/minute. They
+  refill steadily (one request per 14.4 minutes), not at midnight. Check
   `python groq_client.py --ping` before planning a run; LIMITS.md has the arithmetic.
 - The container is ephemeral. Anything worth keeping must be committed and pushed.
   `runs/` isn't committed, so copy the final `REPORT.md` and `report.svg` into
@@ -145,14 +146,15 @@ by all runs so they can resume. A run folder holds only its own `rerun_cache/`.
 | 2026-11-08 | 4 | Full run 20261108T152027Z: S1, S1a-c, S3, S4 FAIL, the rest PASS. 33 patches, 0 approved. Evidence in docs/results/ |
 | 2026-11-08 | 5 | README and PR 1 merged into main |
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
+| 2026-12-25 | repair | Rebuilt the repair step on train data only (all failures shown, 3 drafts, rehearsal, train before gate). One drafted patch, scored live on 10 ads v000 gets wrong in train, got 8 right. No gate score yet |
 
 ## Open items
 
 1. **S1 is not met.** Needs a full run with the improved repair input: about 400 reviewer
    calls, so 4 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
    `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
-   before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The agent
-   still spends one patch in three on a reworded `role` line, which has only added false alarms.
+   before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The repair
+   step was rebuilt on 2026-12-25 (see the status log); its first pilot waits for quota.
 2. **For Richard:** very short quotes score as hits. EVAL_SPEC §4 counts containment, so the
    quote "a" matches any span that contains it. No reply seen so far exploits this. A minimum
    quote length would close it, but it changes the scoring rule.

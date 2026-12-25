@@ -137,7 +137,8 @@ selfrepair/
 
 - Data generation: about 90 calls to 120b, plus retries.
 - Per candidate, worst case: 27 gate + 36 train = 63 reviewer calls. Baseline is cached.
-- Per round, worst case: 3 x 63, one 27-call rerun, 3 repair calls, about 220 calls.
+- Per round, worst case: 3 x 63, one 27-call rerun, about 220 calls to 20b. The
+  repair agent adds 3 to 18 calls to 120b (3 drafts, up to 6 corrections, up to 9 rehearsals).
 - Confirmation re-queries add 2 calls per lost case, usually under 20 per candidate.
 - A full 8-round worst case is about 1,750 calls. Short-circuiting and the cache bring
   the typical run well below that. Rounds or candidates are the levers if limits bind.

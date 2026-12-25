@@ -265,7 +265,7 @@ class TrainScreenTest(Base):
         _, cands, _ = self.go(w)
         self.assertEqual((cands[0]["reason"], cands[0]["gate_tp_delta"]), ("no_f1_gain", 0))
         past = w.repairs[1].split("Earlier rejected patches:")[1]
-        self.assertIn("rejected on hidden ads: no_f1_gain", past)
+        self.assertIn("rejected after scoring hidden ads: no_f1_gain", past)
         self.assertNotIn("gate", past)
         for c in CASES:
             if c["split"] != "train":
@@ -278,6 +278,19 @@ class TrainScreenTest(Base):
         self.assertEqual((cands[0]["new_text"], cands[0]["approved"]), (BOTH["new_text"], True))
         self.assertEqual([c["new_text"] for c in cands[1:3]], [d["new_text"] for d in duds[:2]])
         self.assertEqual(w.calls(word="way 4"), 0)  # ranked out: no reviewer calls
+
+    def test_exhausted_repair_calls_count_only_when_consecutive(self):  # abort rule 4
+        w, real, calls = World([[BOTH], [DUD]]), gc.chat, []
+
+        def flaky(model, messages, **kw):  # every other repair-model call fails once
+            if model == repair.MODEL:
+                calls.append(1)
+                if len(calls) % 2 and len(calls) < 8:
+                    raise gc.GroqExhausted("down")
+            return real(model, messages, **kw)
+        with mock.patch.object(gc, "chat", flaky):
+            _, _, err = self.go(w)
+        self.assertIsNone(err)
 
     def test_patch_that_ignores_the_failing_rule_costs_no_reviewer_calls(self):
         w = World([[patch("List each broken rule once.")]])

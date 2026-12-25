@@ -43,10 +43,10 @@ def _fmt_preds(preds):
 
 def _fmt_rejection(x):
     """What the agent may know about a rejected patch: its own text, train results, and the reason code (G6)."""
-    line = f"- round {x['round']} {x['section']}: rejected{' on hidden ads' if x.get('hidden') else ''}: {x['reason']}"
-    if x.get("train"):
-        line += f" ({x['train']})"
+    when = " after scoring hidden ads" if x.get("hidden") else ""
+    line = f"- round {x['round']} {x['section']}: rejected{when}: {x['reason']}"
     if x["reason"] != "precheck_failed":
+        line += f" ({x['train']})" if x.get("train") else ""
         line += f"\n  new_text was: {json.dumps(x['new_text'], ensure_ascii=False)}"
     return line
 
@@ -163,9 +163,8 @@ def apply(current, patch, version):
     return {"version": version, "sections": sections}
 
 
-def precheck(patch, current, base, ads, train_ads=()):
-    """G8 and the section whitelist. Returns None if the patch may go to the gate, else why not.
-    A copied run is quoted only when it is in one of train_ads, which the agent may see."""
+def precheck(patch, current, base, ads):
+    """G8 and the section whitelist. Returns None if the patch may be tested, else why not."""
     if patch["section"] not in EDITABLE:
         return f"section {patch['section']!r} is locked or unknown"
     if not patch["new_text"].strip() or patch["new_text"].strip() == current["sections"][patch["section"]].strip():
@@ -179,15 +178,12 @@ def precheck(patch, current, base, ads, train_ads=()):
     if prompt_len(cand) > MAX_GROWTH * prompt_len(base):
         return f"prompt grows to {prompt_len(cand)} chars, over {MAX_GROWTH:.0%} of baseline {prompt_len(base)}"
     run = ev.ngrams(patch["new_text"], COPY_RUN)
-    for ad in train_ads:
-        if hit := run & ev.ngrams(ad, COPY_RUN):
-            return f"copies a {COPY_RUN}-word run from a training ad: {' '.join(min(hit))!r}"
-    if any(run & ev.ngrams(ad, COPY_RUN) for ad in ads):  # not quoted: the ad may be a gate or test ad
+    if any(run & ev.ngrams(ad, COPY_RUN) for ad in ads):  # no quote or split: it may be a gate or test ad
         return f"copies a {COPY_RUN}-word run from a dataset ad"
     return None
 
 
-def _retry_messages(current, base, out, bad):
+def _retry_messages(current, base, out, bad, draft, attempt):
     """Ask once more for the patches in out (indexes bad) that failed a precheck."""
     limits, _ = budgets(current, base)
     lines = []
@@ -200,19 +196,25 @@ def _retry_messages(current, base, out, bad):
              "You fix patches to the prompt of an LLM reviewer. Each patch replaces the whole text of ONE "
              f"section, {' or '.join(EDITABLE)}, and was rejected before testing. Return a corrected version of "
              "each, in the same order. Keep the changed rule's meaning complete: every trigger and what it calls "
-             "for, side by side ('X without A, Y without B'). To save length, cut the other rules' lines to their few essential words. Use your own wording. "
+             "for, side by side ('X without A, Y without B'). To save length, cut the other "
+             "rules' lines to their few essential words. Use your own wording. "
              'Return JSON only: {"patches": [{"section": "...", "new_text": "...", "rationale": "...", '
              '"cluster": "..."}]}, with exactly these four string keys in every patch.'},
             {"role": "user", "content": f"Current prompt sections:\n{json.dumps(current['sections'], indent=1)}\n\n"
-             + "\n\n".join(lines) + f"\n\nNow return exactly {len(bad)} corrected patches."}]
+             + "\n\n".join(lines) + f"\n\nNow return exactly {len(bad)} corrected patches. "
+             f"(Draft {draft}, correction {attempt}.)"}]  # numbered, so an identical retry is not a cache hit
 
 
-def rehearse(current, patch, failing, cases, cache_dir=gc.DEFAULT_CACHE):
+def direct(fn, *args, **kw):
+    return fn(*args, **kw)
+
+
+def rehearse(current, patch, failing, cases, cache_dir=gc.DEFAULT_CACHE, call=direct):
     """How many of these train ads the patched rules sort correctly on the failing rules, when 120b applies
     them. It costs one 120b call instead of a 20b call per ad, and only ranks patches: it never admits one."""
     sections = apply(current, patch, "rehearsal")["sections"]
     ads = "\n\n".join(f"Ad {i}\n<<<AD\n{c['text']}\nAD>>>" for i, c in enumerate(cases, 1))
-    entry = gc.chat(MODEL, [
+    entry = call(gc.chat, MODEL, [
         {"role": "system", "content":
          "You apply compliance rules to ads exactly as the rules are written, adding nothing from your own "
          f"knowledge of what they should say. The rules:\n\n{sections['rule_definitions']}\n\n"
@@ -224,24 +226,23 @@ def rehearse(current, patch, failing, cases, cache_dir=gc.DEFAULT_CACHE):
                                                                    "reasoning_effort": "low"})
     try:
         said = json.loads(entry["content"])["ads"]
-        return sum(all((r in said[str(i)]) == (r in {l["rule"] for l in c["labels"]}) for r in failing)
+        return sum(all((r in (said.get(str(i)) or [])) == (r in {l["rule"] for l in c["labels"]}) for r in failing)
                    for i, c in enumerate(cases, 1))
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return 0
 
 
-def propose(current, base, train_results, train_cases, rejections, n, ads, cache_dir=gc.DEFAULT_CACHE):
+def propose(current, base, train_results, train_cases, rejections, n, ads, cache_dir=gc.DEFAULT_CACHE, call=direct):
     """DRAFTS independent repair calls, each with up to MAX_FIXES calls to correct patches that fail a
     precheck. The n patches that rehearse best on train ads are returned, as
-    (cluster, [(patch or None, precheck problem or None)] * n)."""
-    train_ads = [c["text"] for c in train_cases]
+    (cluster, [(patch or None, precheck problem or None)] * n). call(fn, *args, **kw) makes each API call."""
     tried = {(x["section"], (x["new_text"] or "").strip()) for x in rejections if x["version"] == current["version"]}
     _, turns, clean = pick_examples(train_results, train_cases)
     failing = sorted({rule for (rule, _), _ in turns})
     shown = [c for _, c in turns] + clean
 
     def ask(messages, n):
-        entry = gc.chat(MODEL, messages, cache_dir=cache_dir, **PARAMS)
+        entry = call(gc.chat, MODEL, messages, cache_dir=cache_dir, **PARAMS)
         out = []
         for patch, why in parse_patches(entry["content"] if entry["finish_reason"] == "stop" else "", n):
             if not why:
@@ -251,21 +252,21 @@ def propose(current, base, train_results, train_cases, rejections, n, ads, cache
                 tried.add(key)
             if not why and failing and not any(r in patch["new_text"] for r in failing):
                 why = f"new_text does not say how to apply {' or '.join(failing)}, the failing rule"
-            out.append((patch, why or precheck(patch, current, base, ads, train_ads)))
+            out.append((patch, why or precheck(patch, current, base, ads)))
         return out
 
     pool = []
     for draft in range(1, DRAFTS + 1):
         messages, cluster = build_messages(current, base, train_results, train_cases, rejections, n, draft)
         out = ask(messages, n)
-        for _ in range(MAX_FIXES):  # carries no ads, which keeps it small and lets it work on wording alone
+        for attempt in range(1, MAX_FIXES + 1):  # carries no ads, which keeps it small and lets it work on wording alone
             bad = [i for i, (_, why) in enumerate(out) if why]
             if not bad:
                 break
-            for i, fixed in zip(bad, ask(_retry_messages(current, base, out, bad), len(bad))):
+            for i, fixed in zip(bad, ask(_retry_messages(current, base, out, bad, draft, attempt), len(bad))):
                 out[i] = fixed
         pool += out
     good = [(p, None) for p, why in pool if not why]
     if failing and len(good) > n:
-        good.sort(key=lambda g: -rehearse(current, g[0], failing, shown, cache_dir))
+        good.sort(key=lambda g: -rehearse(current, g[0], failing, shown, cache_dir, call))
     return cluster, (good + [x for x in pool if x[1]])[:n]

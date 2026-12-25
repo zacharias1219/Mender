@@ -104,7 +104,7 @@ rejected as `precheck_failed` and the round continues.
 After the loop ends: the final step scores the test split once for v000 and once for the
 final prompt, then writes the report. Nothing else touches the test split.
 
-Reason codes (the only feedback the repair agent gets): `precheck_failed`,
+Reason codes (the only gate feedback the repair agent gets): `precheck_failed`,
 `no_f1_gain`, `parse_failures`, `rule_recall_drop`, `case_regression`,
 `unstable_on_rerun`. `no_f1_gain` also covers a patch stopped on train, before the gate.
 

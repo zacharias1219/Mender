@@ -154,11 +154,11 @@ class Run:
         sys.exit(f"abort: {why} State is in {os.path.relpath(self.dir, gd.ROOT)}; "
                  "the same command resumes from cache.")
 
-    def guarded(self, fn, *args):
+    def guarded(self, fn, *args, **kw):
         """Make one logical API call. Abort rule 4: 3 consecutive exhausted calls abort the run."""
         while True:
             try:
-                out = fn(*args)
+                out = fn(*args, **kw)
                 self.exhausted = 0
                 return out
             except gc.GroqExhausted as e:
@@ -278,8 +278,8 @@ def cmd_run(a):
     print(f"run {st['run']}  dataset {digest[:12]}  v000 gate F1 {f1(cur['gate']):.3f} train F1 {f1(cur['train']):.3f}")
     rejections, streak = [], 0
     for rnd in range(1, ROUNDS + 1):
-        cluster, proposals = R.guarded(repair.propose, cur["prompt"], base, cur["train"], split["train"],
-                                       rejections, CANDIDATES, ads)
+        cluster, proposals = repair.propose(cur["prompt"], base, cur["train"], split["train"], rejections,
+                                            CANDIDATES, ads, call=R.guarded)
         version = f"v{len(st['accepted']) + 1:03d}"
         records, passers = [], []
         R.open_records = records

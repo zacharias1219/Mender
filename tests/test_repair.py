@@ -36,12 +36,10 @@ class PrecheckTest(unittest.TestCase):
         run = " ".join(ad.split()[3:9])
         self.assertIn("6-word run", repair.precheck(patch(text=f"Flag ads like: {run}."), BASE, BASE, ADS))
 
-    def test_copied_run_is_quoted_only_from_a_training_ad(self):
-        for split, quoted in (("train", True), ("gate", False), ("test", False)):
-            run = " ".join(next(c for c in CASES if c["split"] == split)["text"].split()[3:9])
-            why = repair.precheck(patch(text=run), BASE, BASE, ADS, [c["text"] for c in TRAIN])
-            self.assertIsNotNone(why, split)
-            self.assertEqual(' '.join(ev.tokens(run)) in why, quoted, split)
+    def test_copy_check_does_not_tell_which_split_matched(self):  # G6
+        whys = {repair.precheck(patch(text=" ".join(next(c for c in CASES if c["split"] == split)["text"].split()[3:9])),
+                                BASE, BASE, ADS) for split in gd.SPLITS}
+        self.assertEqual(whys, {"copies a 6-word run from a dataset ad"})
 
     def test_rule_definitions_patch_must_keep_every_rule(self):
         self.assertIn("R2", repair.precheck(patch("rule_definitions", "R1 needs a notice."), BASE, BASE, ADS))
@@ -122,6 +120,21 @@ class RepairInputTest(unittest.TestCase):
         self.assertEqual(sorted(h.split("(")[1] for h in heads), ["R1 false_alarm)"] * 6 + ["R1 missed)"] * 6)
         for quote in ("persistent sneezing", "acyclovir", "$29.99 a month"):  # one per notice R1 needs
             self.assertIn(f"Correct violations: R1 ({quote!r}", msgs[1]["content"])
+
+    def test_at_most_twelve_failures(self):  # PRD section 5
+        results = [res(c, [], () if c["labels"] else ["R6"]) for c in TRAIN]
+        for r in results:
+            r["preds"] = []
+        body = repair.build_messages(BASE, BASE, results, TRAIN, [], 3)[0][1]["content"]
+        self.assertLessEqual(body.count("<<<AD"), 12)
+        _, turns, _ = repair.pick_examples([res(c, [], ["R6"]) for c in TRAIN], TRAIN)
+        self.assertEqual(len(turns), 12)
+
+    def test_rehearsal_reads_a_missing_ad_as_no_violation(self):
+        cases = [next(c for c in TRAIN if [l["rule"] for l in c["labels"]] == ["R1"]),
+                 *[c for c in TRAIN if not c["labels"]][:2]]
+        said = {"content": json.dumps({"ads": {"1": ["R1"], "2": None}})}
+        self.assertEqual(repair.rehearse(BASE, patch(), ["R1"], cases, call=lambda *a, **k: said), 3)
 
     def test_correct_examples_are_clean_and_judged_right(self):
         clean = [c for c in TRAIN if not c["labels"]]
