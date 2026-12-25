@@ -77,6 +77,18 @@ hash before any API call. (`--sample` and `--freeze` were used once, to build it
 v000 has already been scored on test, so `python run.py run` refuses before spending any
 calls. Use `--skip-test` for a pilot, or `--reuse-test` for a full run with a stamped report.
 
+## Results site
+
+[`site/`](site) explains the harness and shows every recorded patch. It is plain HTML, CSS and
+JavaScript with no build step. After adding results, regenerate its data and run the tests,
+which compare the numbers on the page with the run files:
+
+```bash
+python site/build_data.py
+```
+
+To preview it, run `python -m http.server -d site` and open the address it prints.
+
 ## Results
 
 Full run `20261108T152027Z`: 3 rounds x 3 candidates, dataset sha256 `c6cc2e21…`. The
