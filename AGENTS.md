@@ -66,8 +66,9 @@ wins. Fix this file in the same change.
 | Metrics | 3 decimals, with counts beside them |
 
 Quote matching: the quote is a verbatim substring of the ad AND overlaps a labeled span
-(containment, or at least half of the shorter span's tokens shared). A correct rule with
-a bad quote counts as 1 FP plus 1 FN.
+(containment, or at least half of the shorter span's tokens shared) AND shares at least 2 whole
+words with it (every word of a one-word span; Richard, 2026-12-25). The keyword audit is exempt
+from the word minimum. A correct rule with a bad quote counts as 1 FP plus 1 FN.
 
 ## Layout (repo root = `selfrepair/` in ARCHITECTURE §6)
 

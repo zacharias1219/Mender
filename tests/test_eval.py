@@ -34,6 +34,12 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(r["status"], {"R6": "hallucinated"})
         self.assertEqual((r["tp"], r["fp"], r["fn"]), (0, 1, 2))
 
+    def test_a_letter_or_a_single_word_is_not_evidence(self):
+        for quote in ("a", "FDA", "s", "approved"):
+            self.assertEqual(counts([{"rule": "R2", "quote": quote}]), (0, 1, 2), quote)
+        self.assertTrue(ev.overlaps("acyclovir", "acyclovir"))  # a one-word span needs its one word
+        self.assertFalse(ev.overlaps("a", "acyclovir"))
+
     def test_real_quote_wrong_rule(self):
         r = ev.score_case(CASE, [{"rule": "R5", "quote": "Only 2 slots left today"}])
         self.assertEqual(r["status"], {"R5": "wrong_rule"})

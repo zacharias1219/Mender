@@ -401,10 +401,11 @@ def keyword_preds(text):
 
 
 def keyword_baseline(cases):
-    """Micro F1 of the keyword baseline per split (shortcut audit, S10)."""
+    """Micro F1 of the keyword baseline per split (shortcut audit, S10). Its one-word quotes still count,
+    so the audit stays as strict as when the dataset was frozen."""
     out = {}
     for s in SPLITS:
-        res = [evaluate.score_case(c, keyword_preds(c["text"])) for c in cases if c["split"] == s]
+        res = [evaluate.score_case(c, keyword_preds(c["text"]), min_shared=0) for c in cases if c["split"] == s]
         out[s] = evaluate.micro(res)
     return out
 
