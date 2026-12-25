@@ -4,8 +4,8 @@
 
 Both models are replaced by scripts, so every score here is SIMULATED and says nothing about how
 well a real patch works. The rest is the code `run.py run --skip-test` uses: prechecks, gate,
-confirmation re-queries, stability rerun, report. The scripted patches trip each of the six reason
-codes once, and two patches are approved. The response cache and the test split are not touched.
+confirmation re-queries, stability rerun, report. The scripted patches trip all six reason
+codes, and two patches are approved. The response cache and the test split are not touched.
 """
 import argparse
 import json
@@ -84,10 +84,11 @@ def scripted_chat():
 def main():
     argparse.ArgumentParser(description="Offline demo of the repair loop, with scripted model replies").parse_args()
     print("SIMULATED: both models are scripted. The loop, the gate, and the report are the real code.\n")
-    real_root = gd.ROOT
+    real_root, now = gd.ROOT, run.now
     with tempfile.TemporaryDirectory() as tmp:  # an unfinished demo never leaves a run folder behind
         shutil.copytree(os.path.join(real_root, "prompts"), os.path.join(tmp, "prompts"))
         with mock.patch.object(gd, "ROOT", tmp), mock.patch.object(gc, "chat", scripted_chat()), \
+                mock.patch.object(run, "now", lambda *fmt: now(*fmt) + "-demo"), \
                 mock.patch.object(run, "ROUNDS", len(ROUNDS)), mock.patch.object(run, "CANDIDATES", len(ROUNDS[0])):
             run.cmd_run(argparse.Namespace(skip_test=True, reuse_test=False))
         name, = os.listdir(os.path.join(tmp, "runs"))
@@ -95,8 +96,7 @@ def main():
         st, _ = report.load(folder)
         run.save_json(os.path.join(folder, "run.json"), {**st, "simulated": True})  # stamps every report
         report.write(folder)
-        os.makedirs(os.path.join(real_root, "runs"), exist_ok=True)
-        shutil.move(folder, os.path.join(real_root, "runs", name))
+        shutil.copytree(folder, os.path.join(real_root, "runs", name), dirs_exist_ok=True)
     print(f"\nOpen runs/{name}/REPORT.md for the full report.")
     return 0
 

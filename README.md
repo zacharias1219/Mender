@@ -52,8 +52,9 @@ Specs: [PRD](docs/PRD.md), [Eval spec](docs/EVAL_SPEC.md), [Architecture](docs/A
 python demo.py
 ```
 
-runs the real loop, gate, and report against **scripted** model replies. Its patches trip each of
-the six rejection codes once, and two are approved. The scores are simulated, and every output says so.
+runs the real loop, gate, and report against **scripted** model replies. Its patches trip all
+six rejection codes, and two are approved. The scores are simulated: the console, report, and chart
+say so, and the run folder ends in `-demo`.
 
 ```bash
 python report.py docs/results --criteria
@@ -69,7 +70,7 @@ python -m unittest discover tests
 
 At the account's 100 requests a day (December 2026), `eval --split train` uses 36 requests, and a
 full `run` needs about 400, so about 4 days ([LIMITS.md](LIMITS.md)). Finished calls are cached:
-after a quota stop, the same command resumes.
+after a quota stop, the same command resumes, and repeats only the cache-bypassed reruns.
 
 Live commands need `GROQ_API_KEY` in your shell. In a Claude Code cloud session the key is
 a proxy-injected network secret, so set the variable to any placeholder.
@@ -129,8 +130,8 @@ final prompt is the baseline v000.
 | Gate micro F1 | 0.667 | 0.667 |
 | Train micro F1 | 0.769 | 0.769 |
 
-The clearest thing left to repair is R1 (missing disclosure): v000 finds 0 of 4 cases on the gate
-split and 0 of 4 on test.
+The clearest thing left to repair is R1 (missing disclosure): in November v000 found 1 of 6 cases on
+train and 0 of 4 on gate.
 
 | Criterion | Result |
 |---|---|

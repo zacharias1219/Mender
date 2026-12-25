@@ -465,7 +465,7 @@ class CriteriaThresholdTest(unittest.TestCase):
 class CommandErrorTest(Base):
     """A mistake on the command line gets one readable line, never a traceback."""
 
-    def message(self, module, *argv, env=None):
+    def message(self, module, *argv):
         with mock.patch.object(sys, "argv", ["x", *argv]), contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit) as e:
             module.main()
@@ -478,6 +478,8 @@ class CommandErrorTest(Base):
         with open(path, "w", encoding="utf-8") as f:
             f.write("{")
         self.assertIn("broken.json", self.message(run, "eval", "--split", "train", "--prompt", path))
+        shutil.copy(path, os.path.join(self.tmp, "prompts", "v000.json"))
+        self.assertIn("v000.json", self.message(run, "run", "--skip-test"))
 
     def test_eval_when_the_api_fails_says_how_to_resume(self):
         v000 = os.path.join(self.tmp, "prompts", "v000.json")
@@ -489,6 +491,9 @@ class CommandErrorTest(Base):
 
     def test_report_on_a_folder_that_is_not_a_run(self):
         self.assertIn("run.json", self.message(report, os.path.join(self.tmp, "nope")))
+        with open(os.path.join(self.tmp, "run.json"), "w", encoding="utf-8") as f:
+            f.write("{")
+        self.assertIn("run.json", self.message(report, self.tmp))
 
 
 class GenDataTest(Base):

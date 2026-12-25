@@ -28,4 +28,4 @@ jobs:
       - name: No key or run output is tracked
         run: |
           if git grep -nE 'gs[k]_[A-Za-z0-9]{20,}'; then exit 1; fi
-          if git ls-files | grep -E '^(runs|cache)/|(^|/)\.env'; then exit 1; fi
+          if git ls-files | grep -E '^(runs|cache)/|(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then exit 1; fi

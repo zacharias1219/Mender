@@ -87,14 +87,18 @@ def cmd_gen_data(a):
     return 0 if ok and not failures else 1
 
 
+def read_prompt(path):
+    try:
+        return ev.load_prompt(path)
+    except (OSError, ValueError) as e:
+        sys.exit(f"abort: cannot read the prompt: {e}")
+
+
 def cmd_eval(a):
     digest = check_dataset()
     if a.split == "test":
         sys.exit("refused: the test split is scored only inside `python run.py run` (G7)")
-    try:
-        prompt = ev.load_prompt(a.prompt)
-    except (OSError, ValueError) as e:
-        sys.exit(f"abort: cannot read the prompt: {e}")
+    prompt = read_prompt(a.prompt)
     cases = [c for c in gd.read_jsonl(gd.DATASET) if c["split"] == a.split]
     try:
         results = ev.evaluate_split(prompt, cases)
@@ -247,7 +251,7 @@ def cmd_run(a):
     cases = gd.read_jsonl(gd.DATASET)
     split = {s: [c for c in cases if c["split"] == s] for s in gd.SPLITS}
     ads = [c["text"] for c in cases]
-    base = ev.load_prompt(os.path.join(gd.ROOT, "prompts", "v000.json"))
+    base = read_prompt(os.path.join(gd.ROOT, "prompts", "v000.json"))
     if not a.skip_test and not a.reuse_test and prompt_hash(base) in read_ledger().get(digest, {}):
         sys.exit("refused: v000 was already scored on test for this dataset (G7). Use --skip-test for a pilot, "
                  "or --reuse-test to score test again (the report will say so). No API call was made.")

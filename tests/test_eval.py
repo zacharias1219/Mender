@@ -112,7 +112,8 @@ class ParseAndPromptTest(unittest.TestCase):
 
     def test_malformed_prompt_file_is_named_in_one_error_type(self):
         for text in ("{not json", "[]", "{}", '{"sections": {"role": "r"}}',
-                     '{"sections": {"role": 1, "rule_definitions": "", "decision_rules": "", "output_format": ""}}'):
+                     '{"sections": {"role": 1, "rule_definitions": "", "decision_rules": "", "output_format": ""}}',
+                     '{"sections": {"role": "", "rule_definitions": "", "decision_rules": "", "output_format": ""}}'):
             with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
                 f.write(text)
                 f.flush()

@@ -137,7 +137,7 @@ and `output_format`, which is locked), `data/` (dataset, `test_ledger.json`,
 | 2026-11-08 | 4 | Full run 20261108T152027Z: S1, S1a-c, S3, S4 FAIL, the rest PASS. 33 patches, 0 approved. Evidence in docs/results/ |
 | 2026-11-08 | 5 | README and PR 1 merged into main |
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
-| 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
+| 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, a C2 check that the held-out near-miss ad carries its notices, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
 
 ## Open items
 

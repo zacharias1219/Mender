@@ -42,6 +42,7 @@ class DemoTest(unittest.TestCase):
 
     def test_every_output_is_marked_simulated(self):
         self.assertIn("SIMULATED", self.out)
+        self.assertTrue(self.dir.endswith("-demo"))
         for name in ("REPORT.md", "report.svg"):
             with open(os.path.join(self.dir, name), encoding="utf-8") as f:
                 self.assertIn("SIMULATED", f.read(), name)

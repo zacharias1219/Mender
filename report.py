@@ -214,10 +214,11 @@ def main():
     ap.add_argument("run_dir")
     ap.add_argument("--criteria", action="store_true", help="print S1 to S12 as PASS or FAIL")
     a = ap.parse_args()
-    if not os.path.exists(os.path.join(a.run_dir, "run.json")):
-        sys.exit(f"no run.json in {a.run_dir}: pass a run folder, such as docs/results")
-    if a.criteria:
+    try:
         st, cands = load(a.run_dir)
+    except (OSError, ValueError) as e:
+        sys.exit(f"cannot read run.json and candidates.jsonl in {a.run_dir} (pass a run folder, such as docs/results): {e}")
+    if a.criteria:
         if st.get("simulated"):
             print(SIMULATED)
         for i, n, ok, m in criteria(st, cands):

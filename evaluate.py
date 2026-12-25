@@ -88,6 +88,8 @@ def load_prompt(path):
     if not isinstance(sections, dict) or set(sections) != set(SECTIONS) \
             or not all(isinstance(s, str) for s in sections.values()):
         raise ValueError(f"{path} must hold \"sections\" with exactly these text entries: {', '.join(SECTIONS)}")
+    if not isinstance(data.get("version"), str):
+        raise ValueError(f"{path} must hold a \"version\" name, such as v000")
     return data
 
 
