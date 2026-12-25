@@ -55,14 +55,27 @@ class World:
     """hook(case, system prompt, nth call for that pair) -> _post result, or None for the default:
     the fake reviewer finds BASE_RULES plus every rule named by a FIXR# word in the prompt."""
 
-    def __init__(self, rounds, hook=None):
+    def __init__(self, rounds, hook=None, fixes="junk", drafts=()):
         self.rounds, self.hook = rounds, hook  # rounds: patch lists, one per repair call
-        self.reviews, self.repairs = Counter(), []
+        self.fixes = fixes  # reply to every retry that asks for patches that pass the prechecks
+        self.drafts = list(drafts)  # replies to the extra drafts of the first round
+        self.reviews, self.repairs, self.retries = Counter(), [], []
 
     def post(self, body, headers):
         b = json.loads(body)
         system, user = b["messages"][0]["content"], b["messages"][1]["content"]
         if b["model"] == repair.MODEL:
+            if "rejected before testing" in system:
+                self.retries.append(system + user)
+                return http_ok(self.fixes if isinstance(self.fixes, str) else json.dumps({"patches": self.fixes}))
+            if "exactly as the rules are written" in system:  # a rehearsal
+                ads = user.split("<<<AD\n")[1:]
+                good = "FIXR1 FIXR5" in system
+                return http_ok(json.dumps({"ads": {str(i): [l["rule"] for l in BY_TEXT[a.split("\nAD>>>")[0]]["labels"]]
+                                                   if good else [] for i, a in enumerate(ads, 1)}}))
+            if "This is draft" in user:
+                d = self.drafts.pop(0) if self.drafts else "junk"
+                return http_ok(d if isinstance(d, str) else json.dumps({"patches": d}))
             self.repairs.append(user)
             r = self.rounds[min(len(self.repairs), len(self.rounds)) - 1]
             return http_ok(r if isinstance(r, str) else json.dumps({"patches": r}))
@@ -131,7 +144,7 @@ class Base(unittest.TestCase):
 
 
 GOOD1, GOOD5, BOTH = patch("FIXR1 now."), patch("FIXR5 now."), patch("FIXR1 FIXR5 now.")
-DUD = patch("Be careful.")
+DUD = patch("Be careful with R1 and R5.")
 
 
 class LoopTest(Base):
@@ -224,6 +237,73 @@ class LoopTest(Base):
     def test_code_fence_in_patch_keeps_report_markdown_intact(self):
         self.go(World([[patch("FIXR1 FIXR5\n```\nnow")], [DUD]]))
         self.assertEqual(sum(l.startswith("```") for l in self.report().split("\n")) % 2, 0)
+
+
+class TrainScreenTest(Base):
+    """A patch must help on train before it may spend gate calls (EVAL_SPEC section 6)."""
+
+    def test_patch_that_finds_nothing_new_costs_only_the_failing_train_ads(self):
+        w = World([[DUD]])
+        _, cands, _ = self.go(w)
+        self.assertEqual(cands[0]["reason"], "no_f1_gain")
+        self.assertEqual(w.calls("gate", "careful"), 0)
+        failing = [c for c in CASES if c["split"] == "train" and {l["rule"] for l in c["labels"]} & {"R1", "R5"}]
+        self.assertEqual(w.calls("train", "careful"), len(failing))
+
+    def test_patch_that_floods_train_with_false_alarms_never_reaches_the_gate(self):
+        w = World([[BOTH], [DUD]], lambda c, s, n: reply(c, set(ev.RULES), [r for r in ("R3", "R6") if r not in
+                  {l["rule"] for l in c["labels"]}]) if "FIXR1" in s else None)
+        _, cands, _ = self.go(w)
+        self.assertEqual((cands[0]["reason"], cands[0]["gate_f1_delta"]), ("no_f1_gain", None))
+        self.assertLess(cands[0]["train_f1_delta"], 0)
+        self.assertEqual(w.calls("gate", "FIXR1"), 0)
+        self.assertIn("R3 false alarms 31", w.repairs[1])  # 36 train ads, 5 of them really R3
+
+    def test_gate_feedback_stays_a_reason_code(self):  # G6
+        w = World([[BOTH], [DUD]], lambda c, s, n: reply(c, BASE_RULES) if "FIXR1" in s
+                  and c["split"] == "gate" else None)
+        _, cands, _ = self.go(w)
+        self.assertEqual((cands[0]["reason"], cands[0]["gate_tp_delta"]), ("no_f1_gain", 0))
+        past = w.repairs[1].split("Earlier rejected patches:")[1]
+        self.assertIn("rejected after scoring hidden ads: no_f1_gain", past)
+        self.assertNotIn("gate", past)
+        for c in CASES:
+            if c["split"] != "train":
+                self.assertNotIn(c["text"][:60], w.repairs[1])
+
+    def test_best_rehearsed_patches_of_all_drafts_are_tested_first(self):
+        duds = [patch(f"Look at R1 and R5, way {i}.") for i in range(5)]
+        w = World([duds[:3], [DUD]], drafts=[duds[3:] + [BOTH]])
+        _, cands, _ = self.go(w)
+        self.assertEqual((cands[0]["new_text"], cands[0]["approved"]), (BOTH["new_text"], True))
+        self.assertEqual([c["new_text"] for c in cands[1:3]], [d["new_text"] for d in duds[:2]])
+        self.assertEqual(w.calls(word="way 4"), 0)  # ranked out: no reviewer calls
+
+    def test_exhausted_repair_calls_count_only_when_consecutive(self):  # abort rule 4
+        w, real, calls = World([[BOTH], [DUD]]), gc.chat, []
+
+        def flaky(model, messages, **kw):  # every other repair-model call fails once
+            if model == repair.MODEL:
+                calls.append(1)
+                if len(calls) % 2 and len(calls) < 8:
+                    raise gc.GroqExhausted("down")
+            return real(model, messages, **kw)
+        with mock.patch.object(gc, "chat", flaky):
+            _, _, err = self.go(w)
+        self.assertIsNone(err)
+
+    def test_patch_that_ignores_the_failing_rule_costs_no_reviewer_calls(self):
+        w = World([[patch("List each broken rule once.")]])
+        _, cands, _ = self.go(w)
+        self.assertEqual(cands[0]["reason"], "precheck_failed")
+        self.assertEqual(w.calls(word="each broken rule"), 0)
+
+    def test_patch_that_fails_a_precheck_is_corrected_once_without_showing_ads(self):
+        w = World([[patch("FIXR1 FIXR5 " * 90)], [DUD]], fixes=[BOTH])
+        _, cands, _ = self.go(w)
+        self.assertTrue(cands[0]["approved"])
+        self.assertIn("grows", w.retries[0])
+        self.assertFalse([c["id"] for c in CASES if c["text"][:60] in w.retries[0]])
 
 
 class RobustnessTest(Base):

@@ -13,7 +13,7 @@ window.MENDER = {
   "gate_ads": "27",
   "rounds": "3",
   "candidates": "3",
-  "examples": "5",
+  "examples": "12",
   "r1_hit": "1",
   "r1_all": "14",
   "gate_f1_nov": "0.667",

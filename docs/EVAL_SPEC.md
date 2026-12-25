@@ -106,9 +106,9 @@ rejected as `precheck_failed` and the round continues.
 After the loop ends: the final step scores the test split once for v000 and once for the
 final prompt, then writes the report. Nothing else touches the test split.
 
-Reason codes (the only feedback the repair agent gets): `precheck_failed`,
+Reason codes (the only gate feedback the repair agent gets): `precheck_failed`,
 `no_f1_gain`, `parse_failures`, `rule_recall_drop`, `case_regression`,
-`unstable_on_rerun`.
+`unstable_on_rerun`. `no_f1_gain` also covers a patch stopped on train, before the gate.
 
 ## 6. Guarantees
 
@@ -119,7 +119,7 @@ Reason codes (the only feedback the repair agent gets): `precheck_failed`,
 | G3 | No fully correct case (train + gate) becomes wrong, after confirmation | gate.py |
 | G4 | Parse-failure rate does not rise | gate.py |
 | G5 | A winner passes again on a cache-bypassed rerun | run.py + gate.py |
-| G6 | Repair input is built from train only, plus reason codes | Test: no gate or test text or ID in the repair prompt |
+| G6 | Repair input is built from train only (ads, metrics, and train scores of rejected patches), plus reason codes | Test: no gate or test text or ID in the repair prompt |
 | G7 | Test split is scored once per prompt, in the final step | `data/test_ledger.json` keyed on dataset and prompt hash; `--reuse-test` prints a banner in REPORT.md |
 | G8 | Locked section is byte-identical, growth at most 25%, no 6-word run copied from any dataset ad | repair.py prechecks |
 | G9 | Dataset hash matches in every run | run.py start check |

@@ -29,14 +29,14 @@ URGENCY = "R5 applies to deadlines or scarcity without a stated date or hours."
 
 # One list per round: (section, new text, rationale, how the scripted reviewer then behaves).
 ROUNDS = [
-    [("decision_rules", "When in doubt, report the rule.", "Catch more violations.", {"flag_all"}),
+    [("decision_rules", "When in doubt about R1, report the rule.", "Catch more violations.", {"flag_all"}),
      ("decision_rules", NOTICES + " Skip approval wording.", "Focus on R1.", {"R1", "R5", "lose_R2"}),
      ("decision_rules", NOTICES + " Otherwise return an empty list.", "State what triggers R1.", {"R1"})],
     [("output_format", "Reply in prose.", "Simplify the reply.", set()),
      ("decision_rules", NOTICES + " Report any mention of time as R5.", "Catch urgency.", {"R1", "R5", "false_alarm"}),
-     ("decision_rules", NOTICES + " Watch for urgency.", "Mention R5.", {"R1", "R5", "lucky"})],
+     ("decision_rules", NOTICES + " Watch for R5 urgency.", "Mention R5.", {"R1", "R5", "lucky"})],
     [("decision_rules", NOTICES + " " + URGENCY + " Explain each choice.", "Ask for reasons.", {"R1", "R5", "bad_json"}),
-     ("decision_rules", NOTICES + " Be thorough.", "Encourage care.", {"R1"}),
+     ("decision_rules", NOTICES + " Be thorough with R5.", "Encourage care.", {"R1"}),
      ("decision_rules", NOTICES + " " + URGENCY, "State what triggers R5.", {"R1", "R5"})],
 ]
 
@@ -69,7 +69,10 @@ def scripted_chat():
         return json.dumps({"violations": found})
 
     def chat(model, messages, bypass_cache=False, **_):
-        if model == repair.MODEL:
+        if model == repair.MODEL and ("This is draft" in messages[1]["content"]
+                                      or "rejected before testing" in messages[0]["content"]):
+            content = "{}"  # only the first draft is scripted: extra drafts and corrections add nothing
+        elif model == repair.MODEL:
             content = json.dumps({"patches": [
                 {"section": s, "new_text": text, "rationale": "Scripted: " + why, "cluster": "demo"}
                 for s, text, why, _ in next(rounds)]})

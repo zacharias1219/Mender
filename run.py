@@ -164,11 +164,11 @@ class Run:
         sys.exit(f"abort: {why} State is in {os.path.relpath(self.dir, gd.ROOT)}; "
                  "the same command resumes from cache.")
 
-    def guarded(self, fn, *args):
+    def guarded(self, fn, *args, **kw):
         """Make one logical API call. Abort rule 4: 3 consecutive exhausted calls abort the run."""
         while True:
             try:
-                out = fn(*args)
+                out = fn(*args, **kw)
                 self.exhausted = 0
                 return out
             except gc.GroqExhausted as e:
@@ -196,16 +196,32 @@ def summary(results, cases):
 
 
 def judge(R, cur, cand, split, rec):
-    """Gate one candidate, cheapest check first (ARCHITECTURE section 4). Fills rec with the deltas and
-    the reason code. cur and cand are {prompt, train, gate}, where train and gate are result lists."""
+    """Test one candidate, cheapest check first (ARCHITECTURE section 4). Fills rec with the deltas and
+    the reason code. cur and cand are {prompt, train, gate}, where train and gate are result lists.
+
+    Train comes first: a patch that does not help on the ads its author saw will not help on hidden
+    ones, and its train mistakes can be shown to the repair agent, which gate mistakes never can."""
+    failing = {r["case_id"] for r in cur["train"] if not ev.correct(r)}
+    part = R.review(cand["prompt"], [c for c in split["train"] if c["id"] in failing])
+    old = {r["case_id"]: r for r in cur["train"]}
+    if not any(set(r["tp_rules"]) - set(old[r["case_id"]]["tp_rules"]) for r in part):
+        rec["reason"], rec["detail"] = "no_f1_gain", "train: finds no violation the current prompt misses"
+        return
+    done = {r["case_id"]: r for r in part}
+    rest = R.review(cand["prompt"], [c for c in split["train"] if c["id"] not in failing])
+    done.update((r["case_id"], r) for r in rest)
+    cand["train"] = [done[c["id"]] for c in split["train"]]
+    rec["train_f1_delta"] = f1(cand["train"]) - f1(cur["train"])
+    rec["train_outcome"] = train_outcome(cand["train"])
+    if rec["train_f1_delta"] <= gate.EPS:
+        rec["reason"], rec["detail"] = "no_f1_gain", "train: micro F1 does not rise"
+        return
     cand["gate"] = R.review(cand["prompt"], split["gate"])
     rec["gate_f1_delta"] = f1(cand["gate"]) - f1(cur["gate"])
     rec["gate_tp_delta"] = ev.micro(cand["gate"])["tp"] - ev.micro(cur["gate"])["tp"]
     rec["reason"] = gate.gate_check(cur["gate"], cand["gate"])
     if rec["reason"]:
         return
-    cand["train"] = R.review(cand["prompt"], split["train"])
-    rec["train_f1_delta"] = f1(cand["train"]) - f1(cur["train"])
     before, after = cur["train"] + cur["gate"], cand["train"] + cand["gate"]
     cases = split["train"] + split["gate"]
     lost = gate.losses(before, after)
@@ -214,6 +230,13 @@ def judge(R, cur, cand, split, rec):
                                            for v in [r] + reruns[r["case_id"]]]
                             for r in after if r["case_id"] in reruns}
     rec["reason"] = gate.confirm(before, after, reruns, cases)
+
+
+def train_outcome(results):
+    """One line of train-only feedback for the repair agent."""
+    mistakes = [f"{rule} {'missed' if kind == 'missed' else 'false alarms'} {len(ids)}"
+                for (rule, kind), ids in ev.clusters(results)]
+    return f"training micro F1 {f1(results):.3f}, mistakes: {', '.join(mistakes) or 'none'}"
 
 
 def pick_winner(R, cur, passers, gate_cases):
@@ -239,9 +262,10 @@ def pick_winner(R, cur, passers, gate_cases):
 def verdict_line(rec, version):
     line = f"round {rec['round']} cand {rec['cand']}: "
     line += "APPROVED " + version if rec["approved"] else rec["reason"] or "passed, not selected"
-    if rec["gate_f1_delta"] is not None:
-        line += f" (gate dF1 {rec['gate_f1_delta']:+.3f})"
-    if rec["reason"] == "precheck_failed":
+    for name in ("gate", "train"):
+        if rec[f"{name}_f1_delta"] is not None:
+            line += f" ({name} dF1 {rec[f'{name}_f1_delta']:+.3f})"
+    if rec["reason"] and rec["detail"]:
         line += f" [{rec['detail']}]"
     return line
 
@@ -264,8 +288,8 @@ def cmd_run(a):
     print(f"run {st['run']}  dataset {digest[:12]}  v000 gate F1 {f1(cur['gate']):.3f} train F1 {f1(cur['train']):.3f}")
     rejections, streak = [], 0
     for rnd in range(1, ROUNDS + 1):
-        cluster, proposals = R.guarded(repair.propose, cur["prompt"], base, cur["train"], split["train"],
-                                       rejections, CANDIDATES, ads)
+        cluster, proposals = repair.propose(cur["prompt"], base, cur["train"], split["train"], rejections,
+                                            CANDIDATES, ads, call=R.guarded)
         version = f"v{len(st['accepted']) + 1:03d}"
         records, passers = [], []
         R.open_records = records
@@ -288,7 +312,8 @@ def cmd_run(a):
             if rec["reason"]:
                 rejections.append({"round": rnd, "version": cur["prompt"]["version"], "section": rec["section"] or "?",
                                    "new_text": rec["new_text"], "rationale": rec["rationale"] or "(invalid reply)",
-                                   "reason": rec["reason"]})
+                                   "reason": rec["reason"], "train": rec.get("train_outcome") or rec["detail"],
+                                   "hidden": rec["gate_f1_delta"] is not None})
         R.open_records = []
         streak = 0 if winner else streak + 1
         if winner:

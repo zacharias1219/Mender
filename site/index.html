@@ -104,7 +104,7 @@
     <div class="seam" aria-hidden="true"><i id="thread"></i></div>
     <ol class="steps">
       <li><h3>Review</h3><p>The reviewer reads the <span data-n="train_ads">36</span> training ads. Code compares its answers with the labels.</p></li>
-      <li><h3>Repair</h3><p>A larger model sees up to <span data-n="examples">5</span> of the mistakes and proposes <span data-n="candidates">3</span> rewrites, each to one section of the prompt.</p></li>
+      <li><h3>Repair</h3><p>A larger model sees up to <span data-n="examples">12</span> of the mistakes and drafts several rewrites, each to one section of the prompt. The best <span data-n="candidates">3</span> are tested, first on the training ads.</p></li>
       <li><h3>Gate</h3><p>Code tries each rewrite on <span data-n="gate_ads">27</span> gate ads that are never shown to the repair model, and checks that nothing broke.</p></li>
       <li><h3>Answer</h3><p>The best rewrite that passes becomes the new prompt. A refused one sends back a single reason code and nothing else.</p></li>
     </ol>

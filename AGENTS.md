@@ -11,7 +11,7 @@ wins. Fix this file in the same change.
    `requests`, `openai`, `groq`, `pydantic`, or `pytest`. HTTP uses `urllib.request`, tests
    use `unittest`.
 2. **No agentic framework.** No LangChain, LlamaIndex, DSPy, CrewAI, AutoGen, or agent
-   SDKs. The repair agent is one plain chat-completion call with no tools (G11).
+   SDKs. The repair agent makes plain chat-completion calls with no tools (G11).
 3. **Make the smallest change that works.** Build only what the current build step needs.
    No speculative abstractions, config systems, plugins, or extra files. Prefer one
    function to a class, and one file to a package.
@@ -57,7 +57,9 @@ wins. Fix this file in the same change.
 | ROUNDS / CANDIDATES | spec 8 / 3; `run.py` has 3 / 3 (change only via LIMITS.md, before a full run) |
 | Stop | 8 rounds, or 3 consecutive all-rejected rounds. Abort on hash mismatch or 3 consecutive exhausted API calls |
 | Repair prechecks | locked `output_format` byte-identical, growth <= 25% vs baseline, no 6-word run copied from any dataset ad |
-| Repair context | train failures only: largest cluster (all of them when tied), up to 5 examples in total, plus reason codes |
+| Repair context | train only: largest cluster (all of them when tied), up to 12 failures and 4 clean ads judged correctly, train scores of rejected patches, plus reason codes |
+| Repair round | 3 drafts x 3 patches, up to 2 corrections each, rehearsed by 120b on those train ads; best 3 are tested |
+| Order of tests | failing train ads, rest of train (micro F1 must rise), then gate |
 | Reason codes | `precheck_failed`, `no_f1_gain`, `parse_failures`, `rule_recall_drop`, `case_regression`, `unstable_on_rerun` |
 | Shortcut audit | keyword-baseline micro F1 < 0.70 on gate and on test |
 | Spot-check | >= 14 of 15 correct |
@@ -99,7 +101,8 @@ the page only; the harness stays standard library.
   local machine with a real key in the shell, also run the literal
   `grep -r "$GROQ_API_KEY"` check.
 - GitHub: `gh api` (REST) works. `gh pr` and other GraphQL-backed commands are refused.
-- Groq limits on 2026-12-24: 100 requests/day per model, 8K tokens/minute. Check
+- Groq limits on 2026-12-25, per model: 100 requests/day, 200K tokens/day, 8K tokens/minute. They
+  refill steadily (one request per 14.4 minutes), not at midnight. Check
   `python groq_client.py --ping` before planning a run; LIMITS.md has the arithmetic.
 - The container is ephemeral. Anything worth keeping must be committed and pushed.
   `runs/` isn't committed, so copy the final `REPORT.md` and `report.svg` into
@@ -123,6 +126,9 @@ the page only; the harness stays standard library.
   together, after both prompts are scored, so an abort in between stays resumable.
 - **No retry until it passes**: a patch already rejected against the current prompt fails the
   precheck.
+- **Why early patches failed**: up to 12/2026 the agent saw 5 of 12 failures, none about price, so
+  it wrote prescription-only R1 patches, which cause false alarms. R1 needs all three notices.
+- **`role` is not patchable**: a reworded role cannot state a rule and only added false alarms.
 - **Repair wording**: the model overshoots any length it is given, so limits are stated at
   75% of the real budget. Asking it to name notices, not list sample phrases, keeps it clear
   of the copy check. Compare wordings on train data and 120b alone, before spending gate calls.
@@ -145,6 +151,7 @@ the page only; the harness stays standard library.
 | 2026-12-24 | review | Five sub-agent reviews, including mutation tests of the fixes. Fixed the defects pinned in tests/test_run.py, improved the repair input, re-measured v000 (docs/results/2026-12-24-remeasure), corrected README and the public report page |
 | 2026-12-25 | quality | Added demo.py, CI (checks.yml), one-line CLI errors, a C2 check that the held-out near-miss ad carries its notices, and tests for the 31 of 36 planted bugs the suite had missed. Regenerated docs/results/REPORT.md and criteria.txt from the saved numbers. No threshold, dataset, prompt, or scoring change |
 | 2026-12-25 | site | Results site added in `site/`, built from recorded runs with no Groq calls. The older public report page is unchanged until Richard has seen this one |
+| 2026-12-25 | repair | Rebuilt the repair step on train data only (all failures shown, 3 drafts, rehearsal, train before gate). One drafted patch, scored live on 10 ads v000 gets wrong in train, got 8 right (also under the two-word quote rule). No gate score yet |
 | 2026-12-25 | scoring | Quotes must share 2 whole words with the labeled span (Richard's choice). PRs 3, 4 and 5 merged at Richard's request |
 
 ## Open items
@@ -152,8 +159,8 @@ the page only; the harness stays standard library.
 1. **S1 is not met.** Needs a full run with the improved repair input: about 400 reviewer
    calls, so 4 days at 100/day or a paid Groq tier. v000 is in the test ledger, so use
    `--reuse-test`. A pilot on 2026-12-24/25 scored 3 patches
-   before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The agent
-   still spends one patch in three on a reworded `role` line, which has only added false alarms.
+   before quota ran out; all 3 lowered gate F1, so the new input is not shown to help. The repair
+   step was rebuilt on 2026-12-25 (see the status log); its first pilot waits for quota.
 2. Scores recorded before 2026-12-25 predate the two-word quote rule. The three saved December score
    files score the same under it. The November and test replies were not saved, so those can't be re-scored.
 3. EVAL_SPEC §7.9: consider a generator from another model family.
